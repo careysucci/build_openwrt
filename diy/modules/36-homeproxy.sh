@@ -6,7 +6,7 @@
 #
 # Purpose: 提供订阅驱动的安全初始化配置：
 #   - 全端口进入 TUN 规则，国内明确直连，其余只走代理，故障时不回退直连
-#   - 境外 DoH 经代理，国内 DoH 直连，不向公网发送明文 DNS
+#   - 境外 DNS 由 .6 处理，国内 DNS 由 .7 处理；公网 DoH 仅作为 .6 上游
 #   - 订阅更新后自动纳管全部有效节点到 URLTest，并强制证书校验
 #   - 普通 TLS 节点缺少指纹时使用 chrome uTLS；保留订阅中的 REALITY/ECH
 #
@@ -22,10 +22,9 @@
     return 0 2>/dev/null || exit 0
 }
 
-# 主 DNS 会固定 detour=main-out，必须使用可从公网到达的 DoH；内网 .6
-# 不能填在这里，否则会让远端节点访问其自身网络的 172.16.3.6。
-_HP_DNS_CN='https://223.5.5.5/dns-query'
-_HP_DNS_FOREIGN='https://1.1.1.1/dns-query'
+# LAN DNS stays direct; public DoH is configured as .6's upstream instead.
+_HP_DNS_CN='172.16.3.7'
+_HP_DNS_FOREIGN='172.16.3.6'
 
 # ── 当前 small/HomeProxy 的 UCI 语义 ─────────────────────────
 uci set homeproxy.config=homeproxy
@@ -47,7 +46,7 @@ uci -q delete homeproxy.config.main_udp_node
 uci -q delete homeproxy.config.sniff_override
 uci -q delete homeproxy.config.dns_strategy
 
-# 对 IP 形式的 DoH 不需要额外引导解析；境外查询经 main-out，国内查询直连。
+# LAN 地址由生成器识别并直连，避免把内网 DNS 发送给远端节点。
 uci set homeproxy.config.dns_server="$_HP_DNS_FOREIGN"
 uci set homeproxy.config.china_dns_server="$_HP_DNS_CN"
 uci set homeproxy.config.dashboard_enabled='1'
@@ -86,7 +85,7 @@ uci commit homeproxy
 /etc/init.d/homeproxy disable 2>/dev/null || true
 /etc/init.d/homeproxy stop 2>/dev/null || true
 
-echo "[36-homeproxy] 已配置全端口规则、DoH 分流和订阅自动 URLTest，默认禁用"
+echo "[36-homeproxy] 已配置全端口规则、.6/.7 DNS 分流和订阅自动 URLTest，默认禁用"
 echo "[36-homeproxy] 一键接入：/root/setup-homeproxy.sh '你的订阅URL'"
 echo "[36-homeproxy] 也可在 LuCI 替换订阅并更新节点，再手动启用 HomeProxy。"
 echo "[36-homeproxy] 切换前必须停止其他透明代理；WebRTC 仍需浏览器侧加固。"

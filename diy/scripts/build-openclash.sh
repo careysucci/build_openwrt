@@ -262,7 +262,19 @@ else
     echo "[build-openclash] WARNING: setup-homeproxy.sh not found at $_SETUP_HP_SRC — skipping"
 fi
 
-# d) oc-bootstrap.sh → /usr/lib/wyhome/oc-bootstrap.sh
+# d) setup-dae.sh → /root/setup-dae.sh
+#    Validates the subscription and candidate config before switching to dae.
+_SETUP_DAE_SRC="$GITHUB_WORKSPACE/diy/scripts/setup-dae.sh"
+_SETUP_DAE_DST="$TARGET_DIR/package/base-files/files/root/setup-dae.sh"
+if [ -f "$_SETUP_DAE_SRC" ]; then
+    sed 's/\r$//' "$_SETUP_DAE_SRC" > "$_SETUP_DAE_DST"
+    chmod +x "$_SETUP_DAE_DST"
+    echo "[build-openclash] Setup script installed: /root/setup-dae.sh"
+else
+    echo "[build-openclash] WARNING: setup-dae.sh not found at $_SETUP_DAE_SRC — skipping"
+fi
+
+# e) oc-bootstrap.sh → /usr/lib/wyhome/oc-bootstrap.sh
 #    Lightweight variant (cache-only, no YAML modification).
 _BOOTSTRAP_SRC="$GITHUB_WORKSPACE/diy/scripts/oc-bootstrap.sh"
 _BOOTSTRAP_DST="$TARGET_DIR/package/base-files/files/usr/lib/wyhome/oc-bootstrap.sh"
@@ -278,6 +290,6 @@ fi
 # Clean up temp vars and functions (sourced into parent scope)
 unset _OC_CFG_DIR _OC_PROV_DIR _YAML_SRC _CORE_DIR _CORE_DEST _CORE_INSTALLED
 unset _NK_PROF_DIR _NK_YAML_SRC _SETUP_SRC _SETUP_DST _SETUP_NK_SRC _SETUP_NK_DST
-unset _SETUP_HP_SRC _SETUP_HP_DST _BOOTSTRAP_SRC _BOOTSTRAP_DST
+unset _SETUP_HP_SRC _SETUP_HP_DST _SETUP_DAE_SRC _SETUP_DAE_DST _BOOTSTRAP_SRC _BOOTSTRAP_DST
 unset _OC_CORE_URL _OC_PAT _MH_CORE_URL _MH_PAT
 unset -f _oc_fetch_core _oc_find_asset _oc_find_asset_latest _inject_sub_url 2>/dev/null || true

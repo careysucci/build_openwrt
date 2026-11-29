@@ -1,0 +1,38 @@
+--- a/root/etc/homeproxy/scripts/generate_client.uc
++++ b/root/etc/homeproxy/scripts/generate_client.uc
+@@ -436,6 +436,15 @@
+ 	}
+ }
+ 
++function is_local_dns_server(server_addr) {
++	if (isEmpty(server_addr) || match(server_addr, /:\/\//))
++		return false;
++	/* Wy.House: LAN resolvers stay direct. A LAN resolver is unreachable from
++	   the remote node, so proxying its queries breaks every foreign lookup.
++	   Only public DoH belongs on main-out. */
++	return match(server_addr, /^(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|::1$|f[cd][0-9a-f]{2}:|fe[89ab][0-9a-f]:)/i) !== null;
++}
++
+ function generate_outbound(node) {
+ 	const outbound = renderOutbound(node);
+ 	if (outbound && node['.name'])
+@@ -502,8 +511,8 @@
+ 	push(config.dns.servers, {
+ 		tag: 'main-dns',
+ 		domain_resolver: make_domain_resolver(),
+-		detour: 'main-out',
++		detour: is_local_dns_server(dns_server) ? null : 'main-out',
+ 		...parse_dnsserver(dns_server, 'tcp')
+ 	});
+ 	/* Wy.House: main DNS is the final resolver. A failed proxied evaluation
+ 	   must never fall through to the direct mainland DNS server. */
+@@ -538,8 +547,8 @@
+ 		push(config.dns.servers, {
+ 			tag,
+ 			domain_resolver: make_domain_resolver(),
+-			detour: outbound,
++			detour: is_local_dns_server(dns_server) ? null : outbound,
+ 			...parse_dnsserver(dns_server, 'tcp')
+ 		});
+ 		return tag;
+ 	}

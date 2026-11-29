@@ -184,10 +184,12 @@ HP_URLTEST_PATCH="${GITHUB_WORKSPACE:-$PWD}/diy/patches/homeproxy-subscription-b
 HP_DNS_PATCH="${GITHUB_WORKSPACE:-$PWD}/diy/patches/homeproxy-dns-bootstrap.patch"
 HP_DNS_FINAL_PATCH="${GITHUB_WORKSPACE:-$PWD}/diy/patches/homeproxy-dns-final.patch"
 HP_DNS_FAILCLOSED_PATCH="${GITHUB_WORKSPACE:-$PWD}/diy/patches/homeproxy-dns-failclosed.patch"
+HP_DNS_LAN_PATCH="${GITHUB_WORKSPACE:-$PWD}/diy/patches/homeproxy-dns-lan-direct.patch"
 HP_URLTEST_MARKER='Wy.House: opt-in subscription bootstrap.'
 HP_DNS_MARKER='Wy.House: encrypted bootstrap DNS.'
 HP_DNS_FINAL_MARKER='Wy.House: main DNS is the final resolver.'
 HP_DNS_FAILCLOSED_MARKER='Wy.House: fail closed on main DNS errors.'
+HP_DNS_LAN_MARKER='Wy.House: LAN resolvers stay direct.'
 # Builds without luci-app-homeproxy skip these patches entirely. When the
 # package is present every check below stays fatal: these security-sensitive
 # DNS/subscription patches must never be silently skipped.
@@ -195,7 +197,8 @@ if [ ! -d "$HP_PKG_DIR" ]; then
     echo "[DIY-P2] luci-app-homeproxy not present, skipping HomeProxy patches"
 elif [ ! -f "$HP_UPDATER" ] || [ ! -f "$HP_GENERATOR" ] || \
    [ ! -f "$HP_URLTEST_PATCH" ] || [ ! -f "$HP_DNS_PATCH" ] || \
-   [ ! -f "$HP_DNS_FINAL_PATCH" ] || [ ! -f "$HP_DNS_FAILCLOSED_PATCH" ]; then
+   [ ! -f "$HP_DNS_FINAL_PATCH" ] || [ ! -f "$HP_DNS_FAILCLOSED_PATCH" ] || \
+   [ ! -f "$HP_DNS_LAN_PATCH" ]; then
     echo "[ERROR] HomeProxy scripts or bootstrap patches are missing"
     exit 1
 fi
@@ -219,6 +222,7 @@ if [ -d "$HP_PKG_DIR" ]; then
     apply_homeproxy_patch "$HP_GENERATOR" "$HP_DNS_PATCH" "$HP_DNS_MARKER" "encrypted bootstrap DNS"
     apply_homeproxy_patch "$HP_GENERATOR" "$HP_DNS_FINAL_PATCH" "$HP_DNS_FINAL_MARKER" "final DNS"
     apply_homeproxy_patch "$HP_GENERATOR" "$HP_DNS_FAILCLOSED_PATCH" "$HP_DNS_FAILCLOSED_MARKER" "fail-closed DNS"
+    apply_homeproxy_patch "$HP_GENERATOR" "$HP_DNS_LAN_PATCH" "$HP_DNS_LAN_MARKER" "LAN direct DNS"
 fi
 
 # ===== Fix luci-app-netspeedtest stale dependency (LEDE only) =====
