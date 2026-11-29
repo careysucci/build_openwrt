@@ -207,7 +207,7 @@ if [ "$update_ok" -ne 1 ]; then
     # 不用 -v，避免把含令牌的订阅 URL 写进日志。
     {
         printf '%s [SETUP] 订阅更新连续失败，直接拉取的诊断信息：\n' "$(date '+%Y-%m-%d %H:%M:%S')"
-        /usr/bin/curl -fsSL --compressed --connect-timeout 10 --max-time 60 \
+        /usr/bin/curl -fsSL --connect-timeout 10 --max-time 60 \
             -A homeproxy -o /dev/null -w 'HTTP:%{http_code} SIZE:%{size_download}\n' \
             "$SUB_URL" 2>&1 || true
     } >> /var/run/homeproxy/homeproxy.log 2>&1

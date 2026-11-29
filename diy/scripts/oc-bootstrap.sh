@@ -112,7 +112,7 @@ mkdir -p "$(dirname "$PROVIDER_PATH")"
 
 TMP_FILE="/tmp/oc_bootstrap_$$.yaml"
 
-if ! curl -fsSL --compressed --retry 3 --retry-all-errors --retry-delay 2 \
+if ! curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 \
         --connect-timeout 30 --max-time 120 "$SUB_URL" -o "$TMP_FILE"; then
     rm -f "$TMP_FILE"
     echo "[oc-bootstrap] ERROR: Download failed after retries."

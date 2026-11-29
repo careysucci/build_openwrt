@@ -205,7 +205,7 @@ TMP_FILE="/tmp/nk_setup_$$.yaml"
 _info "正在下载（-L 跟随跳转，机场迁移也能拿到最终地址）..."
 CURL_ERR="/tmp/nk_setup_err.$$"
 EFFECTIVE_URL=""
-if ! EFFECTIVE_URL=$(curl -fsSL --compressed --retry 3 --retry-all-errors --retry-delay 2 \
+if ! EFFECTIVE_URL=$(curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 \
         --connect-timeout 30 --max-time 120 \
         -w '%{url_effective}' -o "$TMP_FILE" "$SUB_URL" 2>"$CURL_ERR"); then
     _err "下载失败：$(tail -n 1 "$CURL_ERR")"

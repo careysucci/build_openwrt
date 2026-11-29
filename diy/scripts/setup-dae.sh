@@ -235,7 +235,7 @@ pin_subscription_hosts() {
                 printf '%s %s\n' "$ip" "$host" >> /etc/hosts || return 1
                 ;;
         esac
-        redirect=$(curl -fsS --compressed -o /dev/null -w '%{redirect_url}' \
+        redirect=$(curl -fsS -o /dev/null -w '%{redirect_url}' \
             --connect-timeout 10 --max-time 60 "$url" 2>/dev/null) || return 1
         [ -n "$redirect" ] || return 0
         [ "$redirects" -lt 4 ] || return 0
@@ -256,7 +256,7 @@ download_ok=0
 EFFECTIVE_URL=''
 for attempt in 1 2 3; do
     rm -f "$STATE_DIR/subscription.download"
-    EFFECTIVE_URL=$(curl -fsSL --compressed --connect-timeout 10 --max-time 60 \
+    EFFECTIVE_URL=$(curl -fsSL --connect-timeout 10 --max-time 60 \
         -w '%{url_effective}' -o "$STATE_DIR/subscription.download" "$SUB_URL" 2>/dev/null) && \
         [ -s "$STATE_DIR/subscription.download" ] && download_ok=1 || download_ok=0
     if [ "$download_ok" -eq 1 ]; then
