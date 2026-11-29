@@ -304,9 +304,7 @@ proxy-groups:
 # 3. 所有保留的 .list (classical) 规则集均追加 ,no-resolve，阻断匹配中途隐式 DNS 泄露。
 # ========================
 rules:
-  - SRC-IP-CIDR,172.16.3.7/32,DIRECT,no-resolve   # 国内DNS服务器(.7)直连，上游为国内DNS无需代理
-  - SRC-IP-CIDR,172.16.3.6/32,国外,no-resolve      # 国外DNS服务器(.6)强制走代理，确保8.8.4.4等可达
-  # 局域网与私有地址置顶直连，防止内网流量穿透下方规则集
+  # 私有目标必须先于源地址代理规则，避免 .6 的内网 PTR 查询被送往远端节点
   - RULE-SET,Private/Domain,DIRECT
   - RULE-SET,Private/IP,DIRECT,no-resolve
   - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve
@@ -316,6 +314,8 @@ rules:
   - IP-CIDR6,::1/128,DIRECT,no-resolve            # loopback 直连
   - IP-CIDR6,fc00::/7,DIRECT,no-resolve           # ULA 私有地址直连
   - IP-CIDR6,fe80::/10,DIRECT,no-resolve          # 链路本地地址直连
+  - SRC-IP-CIDR,172.16.3.7/32,DIRECT,no-resolve   # 国内DNS服务器(.7)直连，上游为国内DNS无需代理
+  - SRC-IP-CIDR,172.16.3.6/32,国外,no-resolve      # 国外DNS服务器(.6)公网上游强制走代理
   # 广告及黑名单拦截（MetaCubeX 官方 category-ads-all.mrs）
   - RULE-SET,Block/Domain,拒绝
   # 关键提速：拦截 YouTube 与 Google 的 UDP 443 (QUIC/HTTP3)，迫使客户端无缝回退至满速稳定的 TCP (HTTP/2)
