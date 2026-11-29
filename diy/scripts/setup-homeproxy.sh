@@ -131,12 +131,13 @@ TRANSACTION_STARTED=1
 # 不在日志或终端回显订阅 URL，避免泄露其中的令牌。
 uci set homeproxy.config.main_node='urltest'
 uci set homeproxy.config.routing_mode='bypass_mainland_china'
-uci -q delete homeproxy.config.routing_port
+uci set homeproxy.config.dashboard_enabled='1'
+uci -q delete homeproxy.config.routing_port || true
 uci set homeproxy.subscription.auto_urltest='1'
 uci set homeproxy.subscription.auto_update='1'
 uci set homeproxy.subscription.update_via_proxy='0'
 uci set homeproxy.subscription.allow_insecure='0'
-uci -q delete homeproxy.subscription.subscription_url
+uci -q delete homeproxy.subscription.subscription_url || true
 uci add_list homeproxy.subscription.subscription_url="$SUB_URL"
 uci commit homeproxy
 

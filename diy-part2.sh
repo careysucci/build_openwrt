@@ -91,8 +91,30 @@ grep -Fq "$DAE_CUSTOM_INSTALL" "$DAE_MAKEFILE" || {
     echo "[ERROR] Failed to add the dae config.dae install rule"
     exit 1
 }
-# The matched package's /etc/config/dae already has enabled=0 and points to
-# /etc/dae/config.dae. Do not reset that UCI file on every sysupgrade.
+# Ensure LuCI's enable switch has an explicit safe default. Some dae package
+# revisions omit this option, which leaves the service impossible to start.
+DAE_UCI_CONFIG="$DAE_PKG_DIR/files/dae.config"
+if [ ! -f "$DAE_UCI_CONFIG" ]; then
+    echo "[ERROR] Missing dae UCI default: $DAE_UCI_CONFIG"
+    exit 1
+fi
+if ! grep -Eq '^[[:space:]]*option[[:space:]]+enabled[[:space:]]' "$DAE_UCI_CONFIG"; then
+    awk '
+        !inserted && $1 == "config" && $2 == "dae" {
+            print
+            print "\toption enabled \0470\047"
+            inserted = 1
+            next
+        }
+        { print }
+        END { if (!inserted) exit 1 }
+    ' "$DAE_UCI_CONFIG" > "$DAE_UCI_CONFIG.tmp"
+    mv "$DAE_UCI_CONFIG.tmp" "$DAE_UCI_CONFIG"
+fi
+grep -Eq '^[[:space:]]*option[[:space:]]+enabled[[:space:]]' "$DAE_UCI_CONFIG" || {
+    echo "[ERROR] Failed to set dae UCI enabled default"
+    exit 1
+}
 
 # dae requires Linux 5.17 or newer. Reject unsupported branches explicitly
 # instead of shipping an eBPF service that cannot load (for example, the

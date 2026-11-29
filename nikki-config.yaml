@@ -8,7 +8,7 @@
 #   · 端口 +10（789x → 790x），external-controller 9090 → 9091（两者不能同时运行）
 #   · proxy-provider 缓存路径 /etc/nikki/run/providers/（Nikki 目录规范）
 #   · secret 前缀 nk_（与 35-nikki.sh / setup-nikki.sh 约定一致）
-#   · 首启脚本为 /root/setup-nikki.sh（会先停 OpenClash 再启动 Nikki）
+#   · 首启脚本为 /root/setup-nikki.sh（会先校验订阅，再停其他透明代理并启动 Nikki）
 #
 # Nikki 源码规范（nikki.init + mixin.uc）：
 #   profile YAML 复制为运行配置后，仅当 LuCI Mixin（uci nikki.mixin 段）显式
@@ -25,8 +25,9 @@ proxy-providers:
     #
     # 首次配置（SSH 到路由器运行）：
     #   ./setup-nikki.sh 'https://你的订阅链接'
-    #   脚本会：① 停止 OpenClash ② 下载节点写入缓存
-    #           ③ 把真实 URL（最终生效地址）写入本字段 ④ 启动 Nikki
+    #   支持 Clash YAML、纯分享链接和 Base64 分享链接。
+    #   脚本会：① 下载并由 mihomo 校验订阅 ② 写入缓存和最终 URL
+    #           ③ 停止其他透明代理 ④ 启动 Nikki 并通过 API 核验节点
     #
     # URL 写入后，mihomo 每 interval 秒自动拉取最新节点（无需 Nikki UI 订阅管理）。
     #

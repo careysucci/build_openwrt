@@ -7,7 +7,7 @@
 #   oc-bootstrap.sh <subscription_url>
 #
 # What it does:
-#   Downloads a Clash-format subscription (must have 'proxies:' list)
+#   Downloads Clash YAML, plain share links, or a Base64 share-link list
 #   and saves it as the proxy-provider cache file that mihomo reads.
 #   OpenClash must be DISABLED while running this (default on first boot).
 #
@@ -17,6 +17,7 @@
 # =============================================================
 
 PROVIDER_PATH="/etc/openclash/config/providers/cc-auto.yaml"
+RUNTIME_PROVIDER_PATH="/etc/openclash/proxy_provider/cc-auto.yaml"
 SUB_URL="${1:-}"
 
 _print_usage() {
@@ -27,7 +28,7 @@ _print_usage() {
     echo ""
     echo "Requirements:"
     echo "  - OpenClash must be DISABLED (it is by default on first boot)"
-    echo "  - The subscription URL must return Clash YAML format (contains 'proxies:' list)"
+    echo "  - The subscription must be Clash YAML, plain share links, or Base64 share links"
     echo "  - Some providers need ?client_type=clash or similar parameter"
     echo ""
     echo "After running this script, enable OpenClash:"
@@ -68,31 +69,39 @@ if ! curl -fsSL --connect-timeout 30 --max-time 120 "$SUB_URL" -o "$TMP_FILE"; t
     exit 1
 fi
 
-# Check if it's a Clash YAML with proxies
+# mihomo accepts Clash YAML as well as plain or Base64 share-link lists.
 if grep -q "^proxies:" "$TMP_FILE" 2>/dev/null; then
-    PROXY_COUNT=$(grep -c "^  - " "$TMP_FILE" 2>/dev/null || echo 0)
-    cp "$TMP_FILE" "$PROVIDER_PATH"
-    rm -f "$TMP_FILE"
-    echo "[oc-bootstrap] ✓ Success: $PROXY_COUNT node entries imported"
-    echo "[oc-bootstrap] ✓ Provider file saved: $PROVIDER_PATH"
-    echo ""
-    echo "Now enable and start OpenClash:"
-    echo "  uci set openclash.config.enable=1 && uci commit openclash"
-    echo "  /etc/init.d/openclash enable && /etc/init.d/openclash start"
-    echo ""
-    echo "Then open the OpenClash dashboard to verify nodes appear:"
-    echo "  http://$(uci get network.lan.ipaddr 2>/dev/null || echo '172.16.3.18'):9090/ui/"
+    PROXY_COUNT=$(grep -c "^  - " "$TMP_FILE" 2>/dev/null || true)
 else
-    echo "[oc-bootstrap] ERROR: Downloaded file is not in Clash YAML format."
-    echo "  Expected a file with 'proxies:' at the top level."
-    echo "  First 8 lines of downloaded content:"
-    head -8 "$TMP_FILE" 2>/dev/null | sed 's/^/  /'
+    NODE_PARSER="/usr/share/openclash/openclash_sub_parser.lua"
+    if ! command -v lua >/dev/null 2>&1 || [ ! -r "$NODE_PARSER" ]; then
+        rm -f "$TMP_FILE"
+        echo "[oc-bootstrap] ERROR: OpenClash share-link parser is unavailable."
+        exit 1
+    fi
+    PROXY_COUNT=$(lua "$NODE_PARSER" "$TMP_FILE" 2>/dev/null | wc -l | tr -d '[:space:]')
+fi
+case "$PROXY_COUNT" in
+    ''|*[!0-9]*) PROXY_COUNT=0 ;;
+esac
+if [ "$PROXY_COUNT" -eq 0 ]; then
     rm -f "$TMP_FILE"
-    echo ""
-    echo "Tips:"
-    echo "  - Add '?client_type=clash' or '?clash=1' to your subscription URL"
-    echo "  - Contact your provider for the Clash-format subscription link"
-    echo "  - Some providers: append '&flag=clash' or '&type=clash' to the URL"
+    echo "[oc-bootstrap] ERROR: No supported proxy nodes found in the subscription."
     exit 1
 fi
+
+cp "$TMP_FILE" "$PROVIDER_PATH"
+mkdir -p "$(dirname "$RUNTIME_PROVIDER_PATH")"
+cp "$TMP_FILE" "$RUNTIME_PROVIDER_PATH"
+chmod 600 "$PROVIDER_PATH" "$RUNTIME_PROVIDER_PATH"
+rm -f "$TMP_FILE"
+echo "[oc-bootstrap] ✓ Success: $PROXY_COUNT node entries imported"
+echo "[oc-bootstrap] ✓ Provider file saved: $PROVIDER_PATH"
+echo ""
+echo "Now enable and start OpenClash:"
+echo "  uci set openclash.config.enable=1 && uci commit openclash"
+echo "  /etc/init.d/openclash enable && /etc/init.d/openclash start"
+echo ""
+echo "Then open the OpenClash dashboard to verify nodes appear:"
+echo "  http://$(uci get network.lan.ipaddr 2>/dev/null || echo '172.16.3.18'):9090/ui/"
 

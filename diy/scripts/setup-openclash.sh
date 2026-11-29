@@ -20,6 +20,9 @@
 
 YAML_CFG="/etc/openclash/config/clash-all-noicon-clash.yaml"
 PROVIDER_PATH="/etc/openclash/config/providers/cc-auto.yaml"
+RUNTIME_PROVIDER_PATH="/etc/openclash/proxy_provider/cc-auto.yaml"
+CORE="/etc/openclash/core/clash_meta"
+NODE_PARSER="/usr/share/openclash/openclash_sub_parser.lua"
 PLACEHOLDER_URL="http://127.0.0.1:11111/subscription"
 FIRST_RUN=0   # 首次配置标志：1=执行热重载使订阅自愈配置生效（步骤 4）
 API_SECRET="oc_6Qf9v2LmP8xT4rN1kY7sDz3aH5uWc"   # 与 yaml 中 secret 一致
@@ -93,22 +96,54 @@ rm -f "$CURL_ERR"
 [ -n "$EFFECTIVE_URL" ] && SUB_URL="$EFFECTIVE_URL"
 _info "最终订阅地址: $SUB_URL"
 
-# 校验是否为 Clash YAML 格式
-if ! grep -q "^proxies:" "$TMP_FILE" 2>/dev/null; then
-    _err "下载的文件不是 Clash YAML 格式（缺少顶级 'proxies:' 字段）"
-    echo ""
-    echo "  文件开头内容："
-    head -8 "$TMP_FILE" 2>/dev/null | sed 's/^/    /'
+# mihomo accepts Clash YAML as well as plain or Base64 share-link lists.
+if grep -q "^proxies:" "$TMP_FILE" 2>/dev/null; then
+    PROXY_COUNT=$(grep -c "^  - " "$TMP_FILE" 2>/dev/null || true)
+else
+    if ! command -v lua >/dev/null 2>&1 || [ ! -r "$NODE_PARSER" ]; then
+        rm -f "$TMP_FILE"
+        _err "OpenClash 分享链接解析器不可用"
+        exit 1
+    fi
+    PROXY_COUNT=$(lua "$NODE_PARSER" "$TMP_FILE" 2>/dev/null | wc -l | tr -d '[:space:]')
+fi
+case "$PROXY_COUNT" in
+    ''|*[!0-9]*) PROXY_COUNT=0 ;;
+esac
+if [ "$PROXY_COUNT" -eq 0 ]; then
     rm -f "$TMP_FILE"
-    echo ""
-    echo "  解决方法："
-    echo "    - 在订阅 URL 末尾加 '?client_type=clash' 或 '&flag=clash'"
-    echo "    - 向机场咨询 Clash 格式订阅链接"
+    _err "订阅中未找到受支持的代理节点"
     exit 1
 fi
 
-PROXY_COUNT=$(grep -c "^  - " "$TMP_FILE" 2>/dev/null || echo 0)
+# Validate the actual downloaded provider before replacing the working cache.
+if [ ! -f "$YAML_CFG" ] || [ ! -x "$CORE" ]; then
+    rm -f "$TMP_FILE"
+    _err "缺少 OpenClash YAML 或 mihomo 内核"
+    exit 1
+fi
+TEST_YAML="/tmp/oc_setup_test_$$.yaml"
+TEST_LOG="/tmp/oc_setup_test_$$.log"
+cp "$YAML_CFG" "$TEST_YAML"
+sed -i "s|path: \"$PROVIDER_PATH\"|path: \"$TMP_FILE\"|" "$TEST_YAML"
+if ! grep -Fq "path: \"$TMP_FILE\"" "$TEST_YAML"; then
+    rm -f "$TMP_FILE" "$TEST_YAML" "$TEST_LOG"
+    _err "无法为临时 provider 生成校验配置"
+    exit 1
+fi
+if ! SAFE_PATHS="$(dirname "$TMP_FILE")" "$CORE" -t -d /etc/openclash \
+        -f "$TEST_YAML" >"$TEST_LOG" 2>&1; then
+    tail -n 20 "$TEST_LOG" >&2
+    rm -f "$TMP_FILE" "$TEST_YAML" "$TEST_LOG"
+    _err "mihomo 配置校验失败，未启动 OpenClash"
+    exit 1
+fi
+rm -f "$TEST_YAML" "$TEST_LOG"
+
 cp "$TMP_FILE" "$PROVIDER_PATH"
+mkdir -p "$(dirname "$RUNTIME_PROVIDER_PATH")"
+cp "$TMP_FILE" "$RUNTIME_PROVIDER_PATH"
+chmod 600 "$PROVIDER_PATH" "$RUNTIME_PROVIDER_PATH"
 rm -f "$TMP_FILE"
 _ok "节点缓存已写入：$PROVIDER_PATH（共 $PROXY_COUNT 条节点）"
 
@@ -119,52 +154,50 @@ if [ ! -f "$YAML_CFG" ]; then
     _err "找不到配置文件：$YAML_CFG"
     echo "        可能固件未正确打包，跳过此步骤"
 else
-    # ── 安全说明（为什么不能用范围表达式）──────────────────────
-    # 错误做法：sed "/^  cc-auto:/,/^  [a-zA-Z]/{s|url:.*|...|}"
-    #   该范围在 YAML 文件中永远不会关闭（cc-auto: 之后没有同级
-    #   两空格开头的 key），会一路延伸到 rule-providers 区段，把
-    #   数十条 rule-provider 的 url 字段全部替换为订阅 URL，彻底
-    #   损坏 YAML，导致 mihomo 无法启动。
-    #
-    # 正确做法：精确匹配出厂占位字符串。
-    #   占位 URL "http://127.0.0.1:11111/subscription" 在整个 YAML
-    #   中唯一出现一次（proxy-providers.cc-auto.url），精确替换
-    #   绝对安全，不会误伤其他字段。
-    # ─────────────────────────────────────────────────────────────
-
     # 转义 URL 中对 sed 替换部分有特殊含义的字符：\ 和 &
-    URL_ESC=$(printf '%s' "$SUB_URL" | sed 's/[\\&]/\\&/g')
+    URL_ESC=$(printf '%s' "$SUB_URL" | sed 's/[\\&|]/\\\\&/g')
 
-    if grep -q "127\.0\.0\.1:11111/subscription" "$YAML_CFG"; then
-        # ── 首次运行：出厂占位 URL 仍在，直接替换 ────────────────
-        sed -i "s|url: \"http://127.0.0.1:11111/subscription\"|url: \"${URL_ESC}\"|" "$YAML_CFG"
-        if grep -q "$SUB_URL" "$YAML_CFG" 2>/dev/null; then
-            _ok "YAML proxy-provider URL 已写入（首次配置，使用最终生效地址）"
-            _info "mihomo 将每 86400 秒（24h）自动拉取最新节点"
-            FIRST_RUN=1
-            # 订阅域名写入占位条目（nameserver-policy + fake-ip-filter 两处）：
-            # 首次窗口走 .7 解析，破无节点解析死锁；节点就绪后保持 .7（见步骤 4 自愈设计）。
-            SUB_DOMAIN=$(printf '%s' "$SUB_URL" | sed -e 's|^[a-zA-Z][a-zA-Z0-9+.-]*://||' -e 's|/.*$||' -e 's|:.*$||')
-            if [ -n "$SUB_DOMAIN" ]; then
-                sed -i "s|sub-placeholder-7f3a9c\.invalid|${SUB_DOMAIN}|g" "$YAML_CFG"
-                _ok "订阅域名 ${SUB_DOMAIN} DNS → .7（nameserver-policy / fake-ip-filter）"
-            fi
-        else
-            _err "YAML 写入失败，请手动编辑："
-            echo "      文件  : $YAML_CFG"
-            echo "      字段  : proxy-providers.cc-auto.url"
-            echo "      改为  : url: \"$SUB_URL\""
+    if grep -Fq "url: \"$PLACEHOLDER_URL\"" "$YAML_CFG"; then
+        FIRST_RUN=1
+    fi
+
+    # 仅修改 cc-auto 块内四空格缩进的 provider URL，不影响 health-check 或其他 provider。
+    sed -i "/^  cc-auto:[[:space:]]*$/,/^[a-zA-Z_][a-zA-Z0-9_-]*:/ {
+        s|^    url:.*$|    url: \"${URL_ESC}\"|
+    }" "$YAML_CFG"
+    if ! grep -Fq "url: \"$SUB_URL\"" "$YAML_CFG"; then
+        _err "YAML proxy-provider URL 写入失败"
+        exit 1
+    fi
+    _ok "YAML proxy-provider URL 已更新（使用最终生效地址）"
+    _info "mihomo 将每 86400 秒（24h）自动拉取最新节点"
+
+    if [ "$FIRST_RUN" -eq 1 ]; then
+        SUB_DOMAIN=$(printf '%s' "$SUB_URL" | sed -e 's|^[a-zA-Z][a-zA-Z0-9+.-]*://||' -e 's|/.*$||' -e 's|:.*$||')
+        if [ -n "$SUB_DOMAIN" ]; then
+            sed -i "s|sub-placeholder-7f3a9c\.invalid|${SUB_DOMAIN}|g" "$YAML_CFG"
+            _ok "订阅域名 ${SUB_DOMAIN} DNS → .7（nameserver-policy / fake-ip-filter）"
         fi
-    else
-        # ── 非首次运行：占位 URL 已不存在 ─────────────────────────
-        _info "占位 URL 已被替换（非首次运行），节点缓存已在步骤 1 更新"
-        _info "如需更换订阅地址，手动编辑："
-        _info "  $YAML_CFG → proxy-providers.cc-auto.url"
     fi
 fi
 
 # ─── 步骤 3：启用并启动 OpenClash ────────────────────────
 _step "3: 启用并启动 OpenClash"
+
+_info "停止并禁用其他透明代理..."
+for service in homeproxy dae; do
+    if [ -x "/etc/init.d/$service" ]; then
+        "/etc/init.d/$service" stop >/dev/null 2>&1 || {
+            _err "无法停止 $service"
+            exit 1
+        }
+        "/etc/init.d/$service" disable >/dev/null 2>&1 || true
+    fi
+done
+if uci -q get dae.config >/dev/null 2>&1; then
+    uci set dae.config.enabled='0'
+    uci commit dae
+fi
 
 _info "写入 UCI 配置..."
 uci set openclash.config.enable=1
@@ -174,8 +207,29 @@ _info "设置 OpenClash 开机自启..."
 /etc/init.d/openclash enable 2>/dev/null || true
 
 _info "启动 OpenClash（mihomo 内核加载中，约需 5-15 秒）..."
-/etc/init.d/openclash start
-_ok "OpenClash 启动命令已执行"
+rm -f /tmp/openclash.change
+if /etc/init.d/openclash status 2>/dev/null | grep -q "running"; then
+    if ! /etc/init.d/openclash restart; then
+        _err "OpenClash 重启命令失败，请查看 /tmp/openclash.log"
+        exit 1
+    fi
+elif ! /etc/init.d/openclash start; then
+    _err "OpenClash 启动命令失败，请查看 /tmp/openclash.log"
+    exit 1
+fi
+OPENCLASH_RUNNING=0
+for _try in 1 2 3 4 5 6 7 8 9 10; do
+    if /etc/init.d/openclash status 2>/dev/null | grep -q "running"; then
+        OPENCLASH_RUNNING=1
+        break
+    fi
+    sleep 2
+done
+if [ "$OPENCLASH_RUNNING" -ne 1 ]; then
+    _err "OpenClash 未进入运行状态，请查看 /tmp/openclash.log"
+    exit 1
+fi
+_ok "OpenClash 已进入运行状态"
 
 # ─── 步骤 4（仅首次）：让订阅自愈配置生效 ────────────────────
 # 设计（2026-10 实测修订）：firstboot 块不再删除——

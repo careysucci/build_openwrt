@@ -36,7 +36,7 @@ fi
 
 # ── 1b. Install Nikki (mihomo) YAML profile ──────────────────
 # Nikki reads profiles from /etc/nikki/profiles/<name>.yaml
-# Profile name set in UCI as 'nikki-config' (see 35-nikki.sh module)
+# Current UCI selector: config.profile='file:nikki-config.yaml'
 _NK_PROF_DIR="$TARGET_DIR/package/base-files/files/etc/nikki/profiles"
 mkdir -p "$_NK_PROF_DIR"
 # Nikki proxy-provider 本地订阅目录，与 nikki-config.yaml 内 path 一致：

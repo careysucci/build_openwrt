@@ -50,7 +50,7 @@ uci -q delete homeproxy.config.dns_strategy
 # 对 IP 形式的 DoH 不需要额外引导解析；境外查询经 main-out，国内查询直连。
 uci set homeproxy.config.dns_server="$_HP_DNS_FOREIGN"
 uci set homeproxy.config.china_dns_server="$_HP_DNS_CN"
-uci set homeproxy.config.dashboard_enabled='0'
+uci set homeproxy.config.dashboard_enabled='1'
 uci set homeproxy.infra=homeproxy
 uci set homeproxy.infra.ntp_server='nil'
 uci set homeproxy.control=homeproxy

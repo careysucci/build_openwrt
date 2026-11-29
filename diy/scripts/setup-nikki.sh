@@ -8,22 +8,21 @@
 #   ./setup-nikki.sh
 #
 # 完成的工作：
-#   1. 停止 OpenClash（两者共享端口，不能同时运行）
-#   2. 下载订阅节点写入 proxy-provider 缓存（立即生效）
-#   3. 将真实订阅 URL（最终生效地址）写入 YAML（mihomo 每 24h 自动更新）
-#   4. 禁用 OpenClash 开机自启，启用并启动 Nikki
+#   1. 下载并校验 Clash YAML、纯分享链接或 Base64 分享链接订阅
+#   2. 将最终订阅 URL 写入 YAML（每次运行都会更新）
+#   3. 停止其他透明代理，启用并启动 Nikki
+#   4. 通过运行状态和 provider API 核验实际节点
 #
 # 说明：
-#   - Nikki 与 OpenClash 使用相同端口，同一时刻只能运行一个
-#   - 运行本脚本后 Nikki 接管流量，OpenClash 保持停止
+#   - 同一时刻只能由一个透明代理接管流量
 #   - 如需切换回 OpenClash：/root/setup-openclash.sh <url>
 #   - 自动更新由 mihomo 内核处理，无需 Nikki UI 订阅管理
 # =============================================================
 
 YAML_CFG="/etc/nikki/profiles/nikki-config.yaml"
 PROVIDER_PATH="/etc/nikki/run/providers/cc-auto.yaml"
-PLACEHOLDER_URL="http://127.0.0.1:11111/subscription"
-FIRST_RUN=0   # 首次配置标志：1=执行热重载使订阅自愈配置生效（步骤 5）
+CORE="/usr/bin/mihomo"
+NODE_PARSER="/usr/share/openclash/openclash_sub_parser.lua"
 API_SECRET="nk_7Xm2pQ9wR4tK8vL1nJ6cF3bA5yD0e"   # 与 yaml 中 secret 一致
 
 # ─── 输出辅助（busybox ash 兼容）────────────────────────────
@@ -41,9 +40,7 @@ echo "================================================"
 SUB_URL="${1:-}"
 if [ -z "$SUB_URL" ]; then
     echo ""
-    echo "请输入你的 Clash 格式订阅 URL:"
-    echo "（提示：URL 应返回含 'proxies:' 列表的 YAML，"
-    echo "       如需 Clash 格式可在 URL 末尾加 ?client_type=clash 或 &flag=clash）"
+    echo "请输入订阅 URL（支持 Clash YAML、纯分享链接和 Base64 分享链接）:"
     echo ""
     printf "订阅 URL > "
     read -r SUB_URL
@@ -56,23 +53,8 @@ fi
 
 _info "订阅 URL: $SUB_URL"
 
-# ─── 步骤 1：停止 OpenClash（与 Nikki 互斥）─────────────
-_step "1: 停止 OpenClash（端口互斥）"
-
-if [ -f /etc/init.d/openclash ]; then
-    _info "停止 OpenClash..."
-    /etc/init.d/openclash stop 2>/dev/null || true
-    /etc/init.d/openclash disable 2>/dev/null || true
-    # 写入 UCI 防止下次启动时 OpenClash 自动接管
-    uci set openclash.config.enable=0 2>/dev/null || true
-    uci commit openclash 2>/dev/null || true
-    _ok "OpenClash 已停止并禁用开机自启"
-else
-    _info "OpenClash 未安装，跳过"
-fi
-
-# ─── 步骤 2：下载订阅节点到 proxy-provider 缓存 ──────────
-_step "2: 下载订阅节点"
+# ─── 步骤 1：下载订阅节点到 proxy-provider 缓存 ──────────
+_step "1: 下载并校验订阅节点"
 
 mkdir -p "$(dirname "$PROVIDER_PATH")"
 TMP_FILE="/tmp/nk_setup_$$.yaml"
@@ -95,112 +77,168 @@ rm -f "$CURL_ERR"
 [ -n "$EFFECTIVE_URL" ] && SUB_URL="$EFFECTIVE_URL"
 _info "最终订阅地址: $SUB_URL"
 
-# 校验是否为 Clash YAML 格式
-if ! grep -q "^proxies:" "$TMP_FILE" 2>/dev/null; then
-    _err "下载的文件不是 Clash YAML 格式（缺少顶级 'proxies:' 字段）"
-    echo ""
-    echo "  文件开头内容："
-    head -8 "$TMP_FILE" 2>/dev/null | sed 's/^/    /'
+# mihomo accepts Clash YAML as well as plain or Base64 share-link lists.
+PROXY_COUNT=""
+if grep -q "^proxies:" "$TMP_FILE" 2>/dev/null; then
+    PROXY_COUNT=$(grep -c "^  - " "$TMP_FILE" 2>/dev/null || true)
+elif command -v lua >/dev/null 2>&1 && [ -r "$NODE_PARSER" ]; then
+    PROXY_COUNT=$(lua "$NODE_PARSER" "$TMP_FILE" 2>/dev/null | wc -l | tr -d '[:space:]')
+fi
+case "$PROXY_COUNT" in
+    '') _info "节点数量将在启动后通过 provider API 核验" ;;
+    *[!0-9]*) PROXY_COUNT=0 ;;
+esac
+if [ "$PROXY_COUNT" = "0" ]; then
     rm -f "$TMP_FILE"
-    echo ""
-    echo "  解决方法："
-    echo "    - 在订阅 URL 末尾加 '?client_type=clash' 或 '&flag=clash'"
-    echo "    - 向机场咨询 Clash 格式订阅链接"
+    _err "订阅中未找到受支持的代理节点"
     exit 1
 fi
 
-PROXY_COUNT=$(grep -c "^  - " "$TMP_FILE" 2>/dev/null || echo 0)
+# Validate the downloaded provider before replacing the working cache.
+if [ ! -f "$YAML_CFG" ] || [ ! -x "$CORE" ]; then
+    rm -f "$TMP_FILE"
+    _err "缺少 Nikki YAML 或 mihomo 内核"
+    exit 1
+fi
+if ! command -v jsonfilter >/dev/null 2>&1; then
+    rm -f "$TMP_FILE"
+    _err "缺少 jsonfilter，无法核验 provider 节点"
+    exit 1
+fi
+TEST_YAML="/tmp/nk_setup_test_$$.yaml"
+TEST_LOG="/tmp/nk_setup_test_$$.log"
+cp "$YAML_CFG" "$TEST_YAML"
+sed -i "s|path: \"$PROVIDER_PATH\"|path: \"$TMP_FILE\"|" "$TEST_YAML"
+if ! grep -Fq "path: \"$TMP_FILE\"" "$TEST_YAML"; then
+    rm -f "$TMP_FILE" "$TEST_YAML" "$TEST_LOG"
+    _err "无法为临时 provider 生成校验配置"
+    exit 1
+fi
+if ! SAFE_PATHS="$(dirname "$TMP_FILE")" "$CORE" -t -d /etc/nikki \
+        -f "$TEST_YAML" >"$TEST_LOG" 2>&1; then
+    tail -n 20 "$TEST_LOG" >&2
+    rm -f "$TMP_FILE" "$TEST_YAML" "$TEST_LOG"
+    _err "mihomo 配置校验失败，未切换透明代理"
+    exit 1
+fi
+rm -f "$TEST_YAML" "$TEST_LOG"
+
 cp "$TMP_FILE" "$PROVIDER_PATH"
+chmod 600 "$PROVIDER_PATH"
 rm -f "$TMP_FILE"
-_ok "节点缓存已写入：$PROVIDER_PATH（共 $PROXY_COUNT 条节点）"
+_ok "订阅内容已通过 mihomo 校验并写入 provider 缓存"
 
-# ─── 步骤 3：将真实 URL 写入 YAML（启用 mihomo 24h 自动更新）
-_step "3: 更新 YAML proxy-provider URL（启用自动更新）"
+# ─── 步骤 2：将真实 URL 写入 YAML（启用 mihomo 24h 自动更新）
+_step "2: 更新 YAML proxy-provider URL（启用自动更新）"
 
-if [ ! -f "$YAML_CFG" ]; then
-    _err "找不到配置文件：$YAML_CFG"
-    echo "        可能固件未正确打包，跳过此步骤"
-else
-    # ── 安全说明 ──────────────────────────────────────────────────
-    # 精确匹配出厂占位字符串，避免误改 rule-providers 等区段的 url 字段。
-    # 占位 URL 在整个 YAML 中唯一出现一次（proxy-providers.cc-auto.url）。
-    # ─────────────────────────────────────────────────────────────
+URL_ESC=$(printf '%s' "$SUB_URL" | sed 's/[\\&|]/\\\\&/g')
 
-    # 转义 URL 中对 sed 替换部分有特殊含义的字符：\ 和 &
-    URL_ESC=$(printf '%s' "$SUB_URL" | sed 's/[\\&]/\\&/g')
+# Only replace the provider URL inside the cc-auto block.
+sed -i "/^  cc-auto:[[:space:]]*$/,/^[a-zA-Z_][a-zA-Z0-9_-]*:/ {
+    s|^    url:.*$|    url: \"${URL_ESC}\"|
+}" "$YAML_CFG"
+if ! grep -Fq "url: \"$SUB_URL\"" "$YAML_CFG"; then
+    _err "YAML proxy-provider URL 写入失败"
+    exit 1
+fi
+_ok "YAML proxy-provider URL 已更新（使用最终生效地址）"
+_info "mihomo 将每 86400 秒（24h）自动拉取最新节点"
 
-    if grep -q "127\.0\.0\.1:11111/subscription" "$YAML_CFG"; then
-        # ── 首次运行：出厂占位 URL 仍在，直接替换 ────────────────
-        sed -i "s|url: \"http://127.0.0.1:11111/subscription\"|url: \"${URL_ESC}\"|" "$YAML_CFG"
-        if grep -q "$SUB_URL" "$YAML_CFG" 2>/dev/null; then
-            _ok "YAML proxy-provider URL 已写入（首次配置）"
-            _info "mihomo 将每 86400 秒（24h）自动拉取最新节点"
-            FIRST_RUN=1
-            # 订阅域名写入占位条目（nameserver-policy + fake-ip-filter 两处）：
-            # 首次窗口走 .7 解析，破无节点解析死锁；节点就绪后保持 .7（见步骤 5 自愈设计）。
-            SUB_DOMAIN=$(printf '%s' "$SUB_URL" | sed -e 's|^[a-zA-Z][a-zA-Z0-9+.-]*://||' -e 's|/.*$||' -e 's|:.*$||')
-            if [ -n "$SUB_DOMAIN" ]; then
-                sed -i "s|sub-placeholder-7f3a9c\.invalid|${SUB_DOMAIN}|g" "$YAML_CFG"
-                _ok "订阅域名 ${SUB_DOMAIN} DNS → .7（nameserver-policy / fake-ip-filter）"
-            fi
-        else
-            _err "YAML 写入失败，请手动编辑："
-            echo "      文件  : $YAML_CFG"
-            echo "      字段  : proxy-providers.cc-auto.url"
-            echo "      改为  : url: \"$SUB_URL\""
-        fi
-    else
-        # ── 非首次运行：占位 URL 已不存在 ─────────────────────────
-        _info "占位 URL 已被替换（非首次运行），节点缓存已在步骤 2 更新"
-        _info "如需更换订阅地址，手动编辑："
-        _info "  $YAML_CFG → proxy-providers.cc-auto.url"
+if grep -Fq 'sub-placeholder-7f3a9c.invalid' "$YAML_CFG"; then
+    SUB_DOMAIN=$(printf '%s' "$SUB_URL" | sed -e 's|^[a-zA-Z][a-zA-Z0-9+.-]*://||' -e 's|/.*$||' -e 's|:.*$||')
+    if [ -n "$SUB_DOMAIN" ]; then
+        sed -i "s|sub-placeholder-7f3a9c\.invalid|${SUB_DOMAIN}|g" "$YAML_CFG"
+        _ok "订阅域名 ${SUB_DOMAIN} DNS → .7（nameserver-policy / fake-ip-filter）"
     fi
 fi
 
-# ─── 步骤 4：启用并启动 Nikki ────────────────────────────
-_step "4: 启用并启动 Nikki"
+# ─── 步骤 3：互斥切换并启动 Nikki ─────────────────────────
+_step "3: 启用并启动 Nikki"
 
-_info "写入 UCI 配置..."
-uci set nikki.config.enabled=1
+_info "停止并禁用其他透明代理..."
+for service in openclash homeproxy dae; do
+    if [ -x "/etc/init.d/$service" ]; then
+        "/etc/init.d/$service" stop >/dev/null 2>&1 || {
+            _err "无法停止 $service"
+            exit 1
+        }
+        "/etc/init.d/$service" disable >/dev/null 2>&1 || true
+    fi
+done
+if uci -q get openclash.config >/dev/null 2>&1; then
+    uci set openclash.config.enable='0'
+    uci commit openclash
+fi
+if uci -q get dae.config >/dev/null 2>&1; then
+    uci set dae.config.enabled='0'
+    uci commit dae
+fi
+
+_info "写入当前版本 Nikki UCI 配置..."
+uci set nikki.config.enabled='1'
+uci set nikki.config.profile='file:nikki-config.yaml'
+uci -q delete nikki.config.profile_name
+uci set nikki.proxy.enabled='1'
+uci set nikki.proxy.tcp_mode='tproxy'
+uci set nikki.proxy.udp_mode='tproxy'
+uci set nikki.proxy.ipv4_proxy='1'
+uci set nikki.proxy.ipv6_proxy='1'
+uci set nikki.proxy.lan_proxy='1'
+uci set nikki.proxy.router_proxy='1'
+uci set nikki.proxy.ipv4_dns_hijack='1'
+uci set nikki.proxy.ipv6_dns_hijack='1'
+uci set nikki.proxy.proxy_tcp_dport='0-65535'
+uci set nikki.proxy.proxy_udp_dport='0-65535'
+uci set nikki.proxy.bypass_china_mainland_ip='1'
 uci commit nikki
 
 _info "设置 Nikki 开机自启..."
 /etc/init.d/nikki enable 2>/dev/null || true
 
 _info "启动 Nikki（mihomo 内核加载中，约需 5-15 秒）..."
-/etc/init.d/nikki start
-_ok "Nikki 启动命令已执行"
-
-# ─── 步骤 5（仅首次）：让订阅自愈配置生效 ────────────────────
-# 设计（2026-10 实测修订）：firstboot 块不再删除——
-#   · cc-auto 保持 proxy: DIRECT：机场订阅端点国内可直达，直连拉取永不依赖节点存活；
-#   · 订阅域名保持 DNS → .7：无节点时也能解析（.6 上游经代理 → 节点全灭即解析死锁）。
-#   代价：若某机场订阅端点必须经代理才能访问，需手动删掉 proxy: DIRECT 行。
-# 此步仅热重载，让步骤 3 写入的 nameserver-policy / fake-ip-filter 生效。
-if [ "$FIRST_RUN" -eq 1 ]; then
-    _step "5: 热重载使订阅自愈配置生效（DIRECT 拉取 + .7 解析）"
-    _info "订阅通道已固化：DIRECT 下载 + .7 解析，节点全灭时也能自愈拉新节点"
-    sleep 3
-    _RELOADED=0
-    for _try in 1 2 3 4 5; do
-        if curl -fsS -m 5 -X PUT \
-            -H "Authorization: Bearer $API_SECRET" \
-            -H "Content-Type: application/json" \
-            -d "{\"path\":\"$YAML_CFG\"}" \
-            "http://127.0.0.1:9091/configs?force=true" >/dev/null 2>&1; then
-            _RELOADED=1
-            break
-        fi
-        sleep 10
-    done
-    if [ "$_RELOADED" -eq 1 ]; then
-        _ok "mihomo 已热重载，订阅自愈配置生效"
-    else
-        _info "热重载未响应，执行 Nikki restart 使配置生效..."
-        /etc/init.d/nikki restart
-        _ok "Nikki 已重启，订阅自愈配置生效"
+if /etc/init.d/nikki status 2>/dev/null | grep -q "running"; then
+    if ! /etc/init.d/nikki restart; then
+        _err "Nikki 重启命令失败，请查看 logread"
+        exit 1
     fi
+elif ! /etc/init.d/nikki start; then
+    _err "Nikki 启动命令失败，请查看 logread"
+    exit 1
 fi
+NIKKI_RUNNING=0
+for _try in 1 2 3 4 5 6 7 8 9 10; do
+    if /etc/init.d/nikki status 2>/dev/null | grep -q "running"; then
+        NIKKI_RUNNING=1
+        break
+    fi
+    sleep 2
+done
+if [ "$NIKKI_RUNNING" -ne 1 ]; then
+    _err "Nikki 未进入运行状态，请查看 logread"
+    exit 1
+fi
+
+_info "核验 cc-auto provider 实际节点..."
+PROVIDER_JSON="/tmp/nk_setup_provider_$$.json"
+API_COUNT=0
+for _try in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+    if curl -fsS -m 5 -H "Authorization: Bearer $API_SECRET" \
+            -o "$PROVIDER_JSON" "http://127.0.0.1:9091/providers/proxies/cc-auto" 2>/dev/null; then
+        API_COUNT=$(jsonfilter -i "$PROVIDER_JSON" -e '@.proxies[*].name' 2>/dev/null | wc -l | tr -d '[:space:]')
+        case "$API_COUNT" in
+            ''|*[!0-9]*) API_COUNT=0 ;;
+        esac
+        [ "$API_COUNT" -gt 0 ] && break
+    fi
+    sleep 2
+done
+rm -f "$PROVIDER_JSON"
+if [ "$API_COUNT" -eq 0 ]; then
+    _err "Nikki 已运行，但 cc-auto 未加载有效节点，请查看 logread"
+    exit 1
+fi
+PROXY_COUNT="$API_COUNT"
+_ok "Nikki 运行正常，cc-auto 已加载 $PROXY_COUNT 条节点"
 
 # ─── 完成 ────────────────────────────────────────────────
 ROUTER_IP=$(uci get network.lan.ipaddr 2>/dev/null || echo '172.16.3.18')
@@ -212,9 +250,7 @@ echo "================================================"
 echo "  节点数量   : $PROXY_COUNT"
 echo "  自动更新   : 每 24 小时（mihomo 内核原生）"
 echo "  控制面板   : http://${ROUTER_IP}:9091/ui/"
-echo ""
-echo "  等待 10-15 秒后在控制面板查看节点是否已加载。"
-echo "  如节点未出现，运行：/etc/init.d/nikki status"
+echo "  运行状态   : 已运行，provider 节点核验通过"
 echo ""
 echo "  切换回 OpenClash：/root/setup-openclash.sh"
 echo "================================================"

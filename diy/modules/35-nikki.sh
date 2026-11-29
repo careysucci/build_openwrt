@@ -14,51 +14,34 @@
     return 0 2>/dev/null || exit 0
 }
 
-# --- Use custom profile (disable UI config generation) ---
-# nikki reads profile from /etc/nikki/profiles/ when profile_name is set.
-# This prevents the web UI from generating and overwriting the yaml.
+# --- Use the pre-installed profile (current Nikki uses config.profile) ---
 uci set nikki.config=config
 uci set nikki.config.enabled='0'
-uci set nikki.config.profile_name='nikki-config'
+uci set nikki.config.profile='file:nikki-config.yaml'
+uci -q delete nikki.config.profile_name
 
-# --- Operation mode: tproxy (same as OpenClash) ---
+# --- Transparent proxy: tproxy for TCP/UDP on LAN and router ---
 uci set nikki.proxy=proxy
-uci set nikki.proxy.mode='tproxy'
-uci set nikki.proxy.ipv6='1'
-uci set nikki.proxy.tcp_transparent_proxy_mode='tproxy'
-uci set nikki.proxy.udp_transparent_proxy_mode='tproxy'
-
-# --- DNS ---
-uci set nikki.proxy.dns_mode='redir_host'
-uci set nikki.proxy.dns_port='7884'
-
-# --- Performance: China IP bypass ---
+uci set nikki.proxy.enabled='1'
+uci set nikki.proxy.tcp_mode='tproxy'
+uci set nikki.proxy.udp_mode='tproxy'
+uci set nikki.proxy.ipv4_proxy='1'
+uci set nikki.proxy.ipv6_proxy='1'
+uci set nikki.proxy.lan_proxy='1'
+uci set nikki.proxy.router_proxy='1'
+uci set nikki.proxy.ipv4_dns_hijack='1'
+uci set nikki.proxy.ipv6_dns_hijack='1'
+uci set nikki.proxy.proxy_tcp_dport='0-65535'
+uci set nikki.proxy.proxy_udp_dport='0-65535'
 uci set nikki.proxy.bypass_china_mainland_ip='1'
 
-# --- Router self proxy ---
-uci set nikki.proxy.router_proxy='1'
+# DNS, inbound ports and API settings remain in nikki-config.yaml.
+# Only explicitly configured LuCI Mixin values override that profile.
 
-# --- Ports (OpenClash +10, avoid conflict) ---
-uci set nikki.proxy.http_port='7900'
-uci set nikki.proxy.socks_port='7901'
-uci set nikki.proxy.mixed_port='7903'
-uci set nikki.proxy.redir_port='7902'
-uci set nikki.proxy.tproxy_port='7905'
-
-# --- API ---
-uci set nikki.api=api
-uci set nikki.api.port='9091'
-uci set nikki.api.secret='nk_7Xm2pQ9wR4tK8vL1nJ6cF3bA5yD0e'
-
-# --- Disable auto-start (user switches between OpenClash and Nikki manually) ---
-# Only one can run at a time (both use same ports + tproxy).
-# First-time Nikki setup:
-#   /root/setup-nikki.sh 'https://your-airport.com/subscribe?token=xxx'
-#   (stops OpenClash, downloads nodes, updates YAML URL, starts Nikki)
-uci set nikki.config.enabled='0'
-
+# --- Disable auto-start until a subscription has been imported ---
+# /root/setup-nikki.sh stops other transparent proxies before starting Nikki.
 uci commit nikki
-echo "[35-nikki] UCI pre-configured — profile: nikki-config (disabled by default)"
-echo "[35-nikki] To activate: disable OpenClash first, then enable nikki"
+echo "[35-nikki] UCI pre-configured — profile: nikki-config.yaml (disabled by default)"
+echo "[35-nikki] To activate: /root/setup-nikki.sh 'https://your-subscription-url'"
 
 
