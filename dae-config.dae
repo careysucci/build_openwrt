@@ -80,16 +80,36 @@ routing {
     # Keep local, multicast and reserved traffic out of the proxy.
     dip(224.0.0.0/3, 'ff00::/8') -> direct
     dip(geoip:private) -> direct
+    domain(geosite:private) -> direct
 
-    # 不禁用 UDP/443：QUIC/HTTP/3 与 TCP 由客户端、服务端及节点 UDP
-    # 能力正常协商。禁用 QUIC 不能消除 WebRTC host candidate 或普通 TLS SNI。
-
-    # .6 的境外 DNS 上游必须走代理；.7 仅国内目的直连，其他流量仍走代理。
-    # 内网目的已由上面的 private 规则处理。
-    sip(172.16.3.7) && dip(geoip:cn) -> direct
+    # Private destinations must be handled before source policy: .6 also sends
+    # private PTR queries to .16. Other .7 traffic is direct; .6 always proxies.
+    sip(172.16.3.7) -> direct
     sip(172.16.3.6) -> proxy
 
+    domain(suffix: speedtest.cn, suffix: chinabroadband.net) -> direct
+    domain(geosite:apple-cn) -> direct
+    domain(geosite:category-ads-all) -> block
+    domain(keyword: stun) -> block
+
+    l4proto(udp) && dport(3478-3479, 5349-5350, 19302-19309) -> block
+    l4proto(tcp) && dport(3478-3479, 5349-5350, 19302-19309) -> block
+
+    # Match Clash's targeted QUIC rejection; other UDP/443 remains available.
+    l4proto(udp) && dport(443) && domain(geosite:youtube, geosite:google) -> block
+    l4proto(udp) && dport(443) && dip(geoip:google) -> block
+
+    domain(keyword: browserleaks) -> proxy
+    domain(suffix: browserleaks.com, suffix: browserleaks.org, suffix: ippure.com, suffix: ping0.cc, suffix: ipinfo.io, suffix: ip-api.com, suffix: ipify.org, suffix: ident.me) -> proxy
+
+    # dae has no named selector groups, so Clash's named proxy groups map to
+    # the single subscription-backed proxy group without changing DNS policy.
+    domain(suffix: crunchyroll.com, suffix: crunchyrollcdn.com, suffix: crunchyrollsvc.com) -> proxy
+    domain(geosite:openai, geosite:anthropic, geosite:google-gemini, geosite:perplexity, geosite:github, geosite:telegram, geosite:x, geosite:whatsapp, geosite:facebook, geosite:amazon, geosite:apple, geosite:microsoft, geosite:okx, geosite:bybit, geosite:binance, geosite:youtube, geosite:tiktok, geosite:netflix, geosite:disney, geosite:hbo, geosite:spotify, geosite:reddit, geosite:nvidia, geosite:steam, geosite:epicgames, geosite:ea, geosite:blizzard, geosite:ubisoft, geosite:playstation, geosite:nintendo, geosite:google) -> proxy
+    dip(geoip:telegram, geoip:netflix, geoip:google) -> proxy
+
     domain(geosite:cn) -> direct
+    domain(geosite:geolocation-!cn) -> proxy
     dip(geoip:cn) -> direct
     fallback: proxy
 }
