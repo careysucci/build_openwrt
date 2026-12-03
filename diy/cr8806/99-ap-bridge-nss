@@ -67,10 +67,8 @@
 #   4. Enables dual-band WiFi, same SSID on both bands — ONLY on a
 #      factory-fresh wireless config; a guard mirrors the LAN one, so a
 #      settings-kept sysupgrade never overwrites an admin-configured WLAN:
-#      - 2.4G: HE40, channel 1   (40 MHz doubles the 2x2 HE PHY rate vs
-#        HE20; ch1 measured quietest: noise floor -95 dBm vs -94 on ch6 /
-#        -90 on ch11 — fall back to HE20 only if the secondary 20 MHz
-#        turns out busy)
+#      - 2.4G: HE20, channel 11 (Redmi AX3000/CR880X; explicit 20 MHz
+#        matches the measured on-site operating width)
 #      - 5G:   HE80, channel 149 (non-DFS, up instantly, 30 dBm class;
 #        on-device scan: only one -86 dBm neighbor near ch161, while
 #        the 36-48 segment already carries 3 APs. HE80 is the max for
@@ -182,10 +180,8 @@ if [ "$(count_radios)" -ge 1 ]; then
         uci set "wireless.@wifi-device[$r].country=US"
         case "$band" in
             2g)
-                # ch1: quietest on-site (noise floor -95 dBm). HE40: full
-                # speed for 2.4G (2x2 HE40 ≈ 287 Mbps PHY vs 143 at HE20).
-                uci set "wireless.@wifi-device[$r].channel=1"
-                uci set "wireless.@wifi-device[$r].htmode=HE40"
+                uci set "wireless.@wifi-device[$r].channel=11"
+                uci set "wireless.@wifi-device[$r].htmode=HE20"
                 ;;
             5g)
                 # ch149 + HE80: non-DFS, near-empty segment on-site.
@@ -219,7 +215,7 @@ if [ "$(count_radios)" -ge 1 ]; then
         i=$((i + 1))
     done
     uci commit wireless
-    echo "[99-ap-bridge-nss] WiFi up: 2.4G(HE40/ch1) + 5G(HE80/ch149), SSID=WyHouse, 802.11r/k/v on"
+    echo "[99-ap-bridge-nss] WiFi up: 2.4G(HE20/ch11) + 5G(HE80/ch149), SSID=WyHouse, 802.11r/k/v on"
 else
     echo "[99-ap-bridge-nss] WARNING: no wifi-device in /etc/config/wireless after 60s"
     echo "[99-ap-bridge-nss] WiFi NOT provisioned — exiting 1 to retry on next boot"

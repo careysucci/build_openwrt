@@ -17,6 +17,10 @@
     return 0 2>/dev/null || exit 0
 }
 
+# ── Startup delay ─────────────────────────────────────────────
+# Wait for the independently started .6/.7 AdGuard Home guests before DNS takeover.
+uci set openclash.config.delay_start='120'
+
 # ── Config file path ──────────────────────────────────────────
 uci set openclash.config.config_path='/etc/openclash/config/clash-all-noicon-clash.yaml'
 

@@ -62,11 +62,9 @@
 #        broadcast the same SSIDs and must never share a channel
 #        (measured 2026-10-15: both on ch1+ch149 at -44..-74 dBm mutual
 #        visibility, co-channel CSMA deferral halves airtime)
-#      - 2.4G: HE40, ch1 (CR880X: quietest on-site, noise floor -95 dBm)
-#        / ch11 (CR881x: strongest neighbour -51 dBm vs -46 on ch6).
-#        40 MHz doubles the 2x2 HE PHY rate vs HE20; hostapd falls back
-#        to HE20 when the secondary 20 MHz is busy (both ch1 and ch11
-#        measured landing at 20 MHz on-site)
+#      - 2.4G: HE20, ch11 (CR880X/Redmi AX3000) / ch6 (CR881x).
+#        Explicit 20 MHz matches the measured on-site operating width and
+#        avoids advertising HE40 while hostapd falls back to 20 MHz anyway.
 #      - 5G:   HE80, ch149 (CR880X: non-DFS, up instantly, 30 dBm class,
 #        near-empty segment) / ch36 (CR881x: UNII-1, universally
 #        client-supported, strongest neighbour -77 dBm on-site). HE80 is
@@ -238,19 +236,23 @@ if [ "$(count_radios)" -ge 1 ]; then
     # re-pinning a deployed box's management address would cut off
     # remote access.)
 
-    # Per-board channel plan: the two deployed APs broadcast the same
-    # SSIDs and must never share a channel — measured 2026-10-15 with
-    # both boxes on ch1+ch149 at -44..-74 dBm mutual visibility:
-    # co-channel CSMA deferral halves airtime on both. CR880X keeps the
-    # measured-quietest ch1/ch149; CR881x takes ch11/ch36 (strongest
-    # neighbours -51 dBm on ch11 vs -46 on ch6; -77 dBm in 36-48).
-    if [ "$board" = "xiaomi,cr881x" ]; then
-        ch_2g=11
-        ch_5g=36
-    else
-        ch_2g=1
-        ch_5g=149
-    fi
+    # Per-board channel plan measured again on 2026-12-03. Keep the two
+    # APs on non-overlapping 2.4 GHz channels and separate 5 GHz groups.
+    case "$board" in
+        xiaomi,cr881x)
+            ch_2g=6
+            ch_5g=36
+            ;;
+        redmi,ax3000)
+            ch_2g=11
+            ch_5g=149
+            ;;
+        *)
+            # Other CR880X variants share the Redmi radio layout.
+            ch_2g=11
+            ch_5g=149
+            ;;
+    esac
 
     # Radio-level settings, keyed by band (robust to radio naming)
     r=0
@@ -262,12 +264,8 @@ if [ "$(count_radios)" -ge 1 ]; then
         uci set "wireless.@wifi-device[$r].country=US"
         case "$band" in
             2g)
-                # HE40: full speed for 2.4G (2x2 HE40 ≈ 287 Mbps PHY vs
-                # 143 at HE20); hostapd falls back to HE20 when the
-                # secondary 20 MHz turns out busy (both ch1 and ch11
-                # measured landing at 20 MHz on-site).
                 uci set "wireless.@wifi-device[$r].channel=$ch_2g"
-                uci set "wireless.@wifi-device[$r].htmode=HE40"
+                uci set "wireless.@wifi-device[$r].htmode=HE20"
                 ;;
             5g)
                 # HE80: the max for iPhone-12-class clients; QCN6122
@@ -334,7 +332,7 @@ if [ "$(count_radios)" -ge 1 ]; then
         i=$((i + 1))
     done
     uci commit wireless
-    echo "[99-ap-bridge] WiFi up: 2.4G(HE40/ch$ch_2g) + 5G(HE80/ch$ch_5g), SSID=wy_house/wy_house_5G, 802.11r/k/v on"
+    echo "[99-ap-bridge] WiFi up: 2.4G(HE20/ch$ch_2g) + 5G(HE80/ch$ch_5g), SSID=wy_house/wy_house_5G, 802.11r/k/v on"
 else
     echo "[99-ap-bridge] WARNING: no wifi-device in /etc/config/wireless after 60s"
     echo "[99-ap-bridge] WiFi NOT provisioned — exiting 1 to retry on next boot"
