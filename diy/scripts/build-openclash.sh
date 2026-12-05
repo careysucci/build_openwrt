@@ -34,6 +34,58 @@ else
     echo "[build-openclash] WARNING: clash-all-noicon-clash.yaml not found, skipping"
 fi
 
+# Stopped/crash DNS uses the same domain sets as the mihomo nameserver-policy.
+# The default upstream is installed by openclash-dns-fallback.sh as .6; these
+# domain-only entries select .7 without giving dnsmasq a second default route.
+_OC_DNS_FALLBACK_DIR="$TARGET_DIR/package/base-files/files/etc/openclash"
+_OC_DNS_FALLBACK_CONF="$_OC_DNS_FALLBACK_DIR/dnsmasq-fallback.conf"
+_OC_DNS_FALLBACK_TMP="$_OC_DNS_FALLBACK_CONF.tmp"
+mkdir -p "$_OC_DNS_FALLBACK_DIR"
+: > "$_OC_DNS_FALLBACK_TMP"
+for _OC_DNS_RULE in private cn apple-cn; do
+    _OC_DNS_RAW="https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/${_OC_DNS_RULE}.list"
+    _OC_DNS_PROXY="https://gh-proxy.org/$_OC_DNS_RAW"
+    _OC_DNS_LIST="$_OC_DNS_FALLBACK_TMP.$_OC_DNS_RULE"
+    echo "[build-openclash] Downloading stopped-mode DNS rules: $_OC_DNS_RULE"
+    if ! curl -fsSL --connect-timeout 15 --max-time 180 --retry 2 "$_OC_DNS_PROXY" -o "$_OC_DNS_LIST" && \
+       ! curl -fsSL --connect-timeout 15 --max-time 180 --retry 2 "$_OC_DNS_RAW" -o "$_OC_DNS_LIST"; then
+        echo "[ERROR] Failed to download the OpenClash stopped-mode DNS rules: $_OC_DNS_RULE"
+        rm -f "$_OC_DNS_FALLBACK_TMP" "$_OC_DNS_FALLBACK_TMP".*
+        exit 1
+    fi
+    [ -s "$_OC_DNS_LIST" ] || {
+        echo "[ERROR] Downloaded an empty OpenClash stopped-mode DNS rule set: $_OC_DNS_RULE"
+        rm -f "$_OC_DNS_FALLBACK_TMP" "$_OC_DNS_FALLBACK_TMP".*
+        exit 1
+    }
+    awk '
+        /^[[:space:]]*(#|$)/ { next }
+        {
+            gsub(/\r/, "")
+            sub(/^\+\./, "")
+            sub(/^\*\./, "")
+            if ($0 ~ /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/) {
+                print "server=/" tolower($0) "/172.16.3.7"
+            }
+        }
+    ' "$_OC_DNS_LIST" >> "$_OC_DNS_FALLBACK_TMP"
+    rm -f "$_OC_DNS_LIST"
+done
+{
+    echo "# OpenClash stopped-mode DNS: only these domains use 172.16.3.7."
+    echo "# The sole default upstream is 172.16.3.6; there is no WAN fallback."
+    for _OC_DNS_DOMAIN in lan local arpa speedtest.cn chinabroadband.net gh-proxy.org; do
+        echo "server=/$_OC_DNS_DOMAIN/172.16.3.7"
+    done
+    sort -u "$_OC_DNS_FALLBACK_TMP"
+} > "$_OC_DNS_FALLBACK_CONF"
+rm -f "$_OC_DNS_FALLBACK_TMP"
+grep -q '^server=/cn/172.16.3.7$' "$_OC_DNS_FALLBACK_CONF" && \
+grep -q '^server=/localhost/172.16.3.7$' "$_OC_DNS_FALLBACK_CONF" || {
+    echo "[ERROR] Generated OpenClash stopped-mode DNS rules are incomplete"
+    exit 1
+}
+
 # ── 1b. Install Nikki (mihomo) YAML profile ──────────────────
 # Nikki reads profiles from /etc/nikki/profiles/<name>.yaml
 # Current UCI selector: config.profile='file:nikki-config.yaml'
@@ -287,8 +339,23 @@ else
     echo "[build-openclash] WARNING: oc-bootstrap.sh not found at $_BOOTSTRAP_SRC — skipping"
 fi
 
+# f) openclash-dns-fallback.sh → safe dnsmasq routing while the core is absent.
+_DNS_FALLBACK_SRC="$GITHUB_WORKSPACE/diy/scripts/openclash-dns-fallback.sh"
+_DNS_FALLBACK_DST="$TARGET_DIR/package/base-files/files/usr/share/openclash/openclash_dns_fallback.sh"
+mkdir -p "$(dirname "$_DNS_FALLBACK_DST")"
+if [ -f "$_DNS_FALLBACK_SRC" ] && [ -s "$_OC_DNS_FALLBACK_CONF" ]; then
+    sed 's/\r$//' "$_DNS_FALLBACK_SRC" > "$_DNS_FALLBACK_DST"
+    chmod +x "$_DNS_FALLBACK_DST"
+    echo "[build-openclash] Stopped-mode DNS helper installed"
+else
+    echo "[ERROR] OpenClash stopped-mode DNS helper or generated rules are missing"
+    exit 1
+fi
+
 # Clean up temp vars and functions (sourced into parent scope)
 unset _OC_CFG_DIR _OC_PROV_DIR _YAML_SRC _CORE_DIR _CORE_DEST _CORE_INSTALLED
+unset _OC_DNS_FALLBACK_DIR _OC_DNS_FALLBACK_CONF _OC_DNS_FALLBACK_TMP _OC_DNS_RULE
+unset _OC_DNS_RAW _OC_DNS_PROXY _OC_DNS_LIST _OC_DNS_DOMAIN _DNS_FALLBACK_SRC _DNS_FALLBACK_DST
 unset _NK_PROF_DIR _NK_YAML_SRC _SETUP_SRC _SETUP_DST _SETUP_NK_SRC _SETUP_NK_DST
 unset _SETUP_HP_SRC _SETUP_HP_DST _SETUP_DAE_SRC _SETUP_DAE_DST _BOOTSTRAP_SRC _BOOTSTRAP_DST
 unset _OC_CORE_URL _OC_PAT _MH_CORE_URL _MH_PAT

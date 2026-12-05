@@ -276,16 +276,23 @@ fi
 OC_PKG_DIR="$TARGET_DIR/feeds/small/luci-app-openclash"
 OC_INIT="$OC_PKG_DIR/root/etc/init.d/openclash"
 OC_BOOT_PATCH="${GITHUB_WORKSPACE:-$PWD}/diy/patches/openclash-boot-dns-readiness.patch"
+OC_LIFECYCLE_PATCH="${GITHUB_WORKSPACE:-$PWD}/diy/patches/openclash-dns-lifecycle.patch"
 OC_BOOT_MARKER='Wy.House: PVE onboot does not guarantee that AdGuard Home accepts DNS.'
+OC_LIFECYCLE_MARKER='Wy.House: never revive WAN/public DNS when the core stops.'
 if [ -f "$OC_INIT" ]; then
-    [ -f "$OC_BOOT_PATCH" ] || {
-        echo "[ERROR] OpenClash boot readiness patch is missing"
+    [ -f "$OC_BOOT_PATCH" ] && [ -f "$OC_LIFECYCLE_PATCH" ] || {
+        echo "[ERROR] OpenClash DNS readiness/lifecycle patch is missing"
         exit 1
     }
     if ! grep -Fq "$OC_BOOT_MARKER" "$OC_INIT"; then
         echo "[DIY-P2] Applying OpenClash DNS readiness patch..."
         patch --dry-run -d "$OC_PKG_DIR" -p1 < "$OC_BOOT_PATCH"
         patch -d "$OC_PKG_DIR" -p1 < "$OC_BOOT_PATCH"
+    fi
+    if ! grep -Fq "$OC_LIFECYCLE_MARKER" "$OC_INIT"; then
+        echo "[DIY-P2] Applying OpenClash DNS lifecycle patch..."
+        patch --dry-run -d "$OC_PKG_DIR" -p1 < "$OC_LIFECYCLE_PATCH"
+        patch -d "$OC_PKG_DIR" -p1 < "$OC_LIFECYCLE_PATCH"
     fi
 fi
 

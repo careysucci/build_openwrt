@@ -1,0 +1,99 @@
+--- a/root/etc/init.d/openclash
++++ b/root/etc/init.d/openclash
+@@ -227,6 +227,7 @@
+    /usr/share/openclash/openclash_custom_domain_dns.sh
+ 
+    if [ "$1" -eq 1 ]; then
++      rm -f "${DNSMASQ_CONF_DIR}/dnsmasq_openclash_fallback.conf"
+       if [ "$(uci_get_config "redirect_dns")" != "1" ]; then
+          uci -q del openclash.config.dnsmasq_server
+          config_load "dhcp"
+@@ -331,34 +332,10 @@
+    uci -q commit dhcp
+    uci -q commit openclash
+ 
+-   masq_port=$(uci -q get dhcp.@dnsmasq[0].port)
+-   if [ "$(nslookup www.apple.com 127.0.0.1:${masq_port} >/dev/null 2>&1 || echo $?)" = "1" ]; then
+-      resolv_file=$(uci -q get dhcp.@dnsmasq[0].resolvfile)
+-      [ -z "$resolv_file" ] && resolv_file="/tmp/resolv.conf.d/resolv.conf.auto"
+-      wan_dns=$(/usr/share/openclash/openclash_get_network.lua "dns")
+-      wan6_dns=$(/usr/share/openclash/openclash_get_network.lua "dns6")
+-      mkdir -p "$(dirname "$resolv_file")"
+-      touch "$resolv_file"
+-
+-      if [ -n "$wan_dns" ]; then
+-         echo "# Interface lan" > "$resolv_file"
+-         for dns in $wan_dns; do
+-            echo "nameserver $dns" >> "$resolv_file"
+-         done
+-      fi
+-      if [ -n "$wan6_dns" ]; then
+-         echo "# Interface LAN6" >> "$resolv_file"
+-         for dns6 in $wan6_dns; do
+-            echo "nameserver $dns6" >> "$resolv_file"
+-         done
+-      fi
+-      if [ -z "$wan_dns" ] && [ -z "$wan6_dns" ]; then
+-         cat > "$resolv_file" <<-EOF
+-# Interface lan
+-nameserver 119.29.29.29
+-nameserver 8.8.8.8
+-EOF
+-      fi
++   # Wy.House: never revive WAN/public DNS when the core stops.
++   if [ -x /usr/share/openclash/openclash_dns_fallback.sh ]; then
++      /usr/share/openclash/openclash_dns_fallback.sh
++      return
+    fi
+ 
+    /etc/init.d/dnsmasq restart
+--- a/root/usr/share/openclash/openclash_watchdog.sh
++++ b/root/usr/share/openclash/openclash_watchdog.sh
+@@ -15,6 +15,13 @@
+ FIREWALL_RELOAD=0
+ MAX_FIREWALL_RELOAD=3
+ FW4=$(command -v fw4)
++DEFAULT_DNSMASQ_CFGID="$(uci -q show "dhcp.@dnsmasq[0]" | awk 'NR==1 {split($0, conf, /[.=]/); print conf[2]}')"
++if [ -f "/tmp/etc/dnsmasq.conf.$DEFAULT_DNSMASQ_CFGID" ]; then
++   DNSMASQ_CONF_DIR="$(awk -F '=' '/^conf-dir=/ {print $2}' "/tmp/etc/dnsmasq.conf.$DEFAULT_DNSMASQ_CFGID")"
++else
++   DNSMASQ_CONF_DIR="/tmp/dnsmasq.d"
++fi
++DNSMASQ_CONF_DIR=${DNSMASQ_CONF_DIR%*/}
+ PROXY_FWMARK="0x162"
+ 
+ ## Skip Proxies Address
+@@ -237,14 +244,23 @@
+       LOG_WATCHDOG "OpenClash Service Not Running, Exit..."
+       exit 0
+    fi
++   CORE_RUNNING=$(echo "$CORE_JSON" | jsonfilter -e '@.openclash.instances.openclash.running')
++   CORE_RESPAWN=$(echo "$CORE_JSON" | jsonfilter -e '@.openclash.instances.openclash.respawn.retry')
+    # procd drops the respawn table once it gave up on the core (crash loop)
+-   if [ "$(echo "$CORE_JSON" | jsonfilter -e '@.openclash.instances.openclash.running')" != "true" ] \
+-      && [ -z "$(echo "$CORE_JSON" | jsonfilter -e '@.openclash.instances.openclash.respawn.retry')" ]; then
++   if [ "$CORE_RUNNING" != "true" ] && [ -z "$CORE_RESPAWN" ]; then
+       uci -q set openclash.config.enable=0
+       uci -q commit openclash
+       /etc/init.d/openclash stop >/dev/null 2>&1
+       exit 0
+    fi
++   # Keep dnsmasq away from the dead DNS port while procd prepares a respawn.
++   # Firewall rules stay installed until final failure, so foreign traffic fails closed.
++   if [ "$CORE_RUNNING" != "true" ]; then
++      LOG_WATCHDOG "OpenClash Core Not Running, Switch Dnsmasq To Safe Fallback..."
++      /usr/share/openclash/openclash_dns_fallback.sh >/dev/null 2>&1
++      sleep 2
++      continue
++   fi
+ fi
+ 
+ ## Porxy history
+@@ -412,6 +428,7 @@
+    if [ "$enable_redirect_dns" = "1" ]; then
+       if [ -z "$(uci -q get dhcp.@dnsmasq[0].server |grep "$dns_port")" ] || [ ! -z "$(uci -q get dhcp.@dnsmasq[0].server |awk -F ' ' '{print $2}')" ]; then
+          LOG_WATCHDOG "Force Reset DNS Hijack..."
++         rm -f "${DNSMASQ_CONF_DIR}/dnsmasq_openclash_fallback.conf"
+          uci -q del dhcp.@dnsmasq[-1].server
+          uci -q add_list dhcp.@dnsmasq[0].server=127.0.0.1#"$dns_port"
+          uci -q delete dhcp.@dnsmasq[0].resolvfile
