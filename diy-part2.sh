@@ -186,12 +186,14 @@ HP_DNS_FINAL_PATCH="${GITHUB_WORKSPACE:-$PWD}/diy/patches/homeproxy-dns-final.pa
 HP_DNS_FAILCLOSED_PATCH="${GITHUB_WORKSPACE:-$PWD}/diy/patches/homeproxy-dns-failclosed.patch"
 HP_DNS_LAN_PATCH="${GITHUB_WORKSPACE:-$PWD}/diy/patches/homeproxy-dns-lan-direct.patch"
 HP_ROUTING_PATCH="${GITHUB_WORKSPACE:-$PWD}/diy/patches/homeproxy-clash-routing.patch"
+HP_DIVERSION_PATCH="${GITHUB_WORKSPACE:-$PWD}/diy/patches/homeproxy-diversion-priority.patch"
 HP_URLTEST_MARKER='Wy.House: opt-in subscription bootstrap.'
 HP_DNS_MARKER='Wy.House: encrypted bootstrap DNS.'
 HP_DNS_FINAL_MARKER='Wy.House: main DNS is the final resolver.'
 HP_DNS_FAILCLOSED_MARKER='Wy.House: fail closed on main DNS errors.'
 HP_DNS_LAN_MARKER='Wy.House: LAN resolvers stay direct.'
 HP_ROUTING_MARKER='Wy.House: Clash-equivalent routing.'
+HP_DIVERSION_MARKER='Wy.House: user domain groups override static service rules.'
 # Builds without luci-app-homeproxy skip these patches entirely. When the
 # package is present every check below stays fatal: these security-sensitive
 # DNS/subscription patches must never be silently skipped.
@@ -200,7 +202,8 @@ if [ ! -d "$HP_PKG_DIR" ]; then
 elif [ ! -f "$HP_UPDATER" ] || [ ! -f "$HP_GENERATOR" ] || \
    [ ! -f "$HP_URLTEST_PATCH" ] || [ ! -f "$HP_DNS_PATCH" ] || \
    [ ! -f "$HP_DNS_FINAL_PATCH" ] || [ ! -f "$HP_DNS_FAILCLOSED_PATCH" ] || \
-   [ ! -f "$HP_DNS_LAN_PATCH" ] || [ ! -f "$HP_ROUTING_PATCH" ]; then
+   [ ! -f "$HP_DNS_LAN_PATCH" ] || [ ! -f "$HP_ROUTING_PATCH" ] || \
+   [ ! -f "$HP_DIVERSION_PATCH" ]; then
     echo "[ERROR] HomeProxy scripts or bootstrap patches are missing"
     exit 1
 fi
@@ -267,6 +270,23 @@ if [ -d "$HP_PKG_DIR" ]; then
     apply_homeproxy_patch "$HP_GENERATOR" "$HP_DNS_FAILCLOSED_PATCH" "$HP_DNS_FAILCLOSED_MARKER" "fail-closed DNS"
     apply_homeproxy_patch "$HP_GENERATOR" "$HP_DNS_LAN_PATCH" "$HP_DNS_LAN_MARKER" "LAN direct DNS"
     apply_homeproxy_patch "$HP_GENERATOR" "$HP_ROUTING_PATCH" "$HP_ROUTING_MARKER" "Clash routing"
+    apply_homeproxy_patch "$HP_GENERATOR" "$HP_DIVERSION_PATCH" "$HP_DIVERSION_MARKER" "diversion priority"
+fi
+
+OC_PKG_DIR="$TARGET_DIR/feeds/small/luci-app-openclash"
+OC_INIT="$OC_PKG_DIR/root/etc/init.d/openclash"
+OC_BOOT_PATCH="${GITHUB_WORKSPACE:-$PWD}/diy/patches/openclash-boot-dns-readiness.patch"
+OC_BOOT_MARKER='Wy.House: PVE onboot does not guarantee that AdGuard Home accepts DNS.'
+if [ -f "$OC_INIT" ]; then
+    [ -f "$OC_BOOT_PATCH" ] || {
+        echo "[ERROR] OpenClash boot readiness patch is missing"
+        exit 1
+    }
+    if ! grep -Fq "$OC_BOOT_MARKER" "$OC_INIT"; then
+        echo "[DIY-P2] Applying OpenClash DNS readiness patch..."
+        patch --dry-run -d "$OC_PKG_DIR" -p1 < "$OC_BOOT_PATCH"
+        patch -d "$OC_PKG_DIR" -p1 < "$OC_BOOT_PATCH"
+    fi
 fi
 
 # ===== Fix luci-app-netspeedtest stale dependency (LEDE only) =====

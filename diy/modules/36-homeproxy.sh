@@ -80,6 +80,59 @@ esac
 uci set homeproxy.server=homeproxy
 uci set homeproxy.server.enabled='0'
 
+# LuCI reads these files directly; empty files are not populated by rule-set patches.
+_HP_DIVERSION_DIR='/etc/homeproxy/diversion'
+mkdir -p "$_HP_DIVERSION_DIR"
+chmod 0755 "$_HP_DIVERSION_DIR"
+[ -s "$_HP_DIVERSION_DIR/direct.txt" ] || printf '%s\n' \
+    'speedtest.cn' 'chinabroadband.net' > "$_HP_DIVERSION_DIR/direct.txt"
+[ -s "$_HP_DIVERSION_DIR/proxy.txt" ] || printf '%s\n' \
+    'browserleaks' 'browserleaks.com' 'browserleaks.org' \
+    'ipinfo.io' 'ip-api.com' 'ipify.org' 'ident.me' 'ping0.cc' 'ippure.com' \
+    > "$_HP_DIVERSION_DIR/proxy.txt"
+
+# Mirror OpenClash's named proxy policies. The generator binds the complete
+# GeoSite/GeoIP sets to these outbounds; these lists remain LuCI-editable.
+uci -q delete homeproxy.ai
+rm -f "$_HP_DIVERSION_DIR/ai.txt"
+_HP_POLICIES='
+chatgpt|ChatGPT|openai.com,oaistatic.com,oaiusercontent.com,chatgpt.com
+claude|Claude|anthropic.com,claude.ai
+meta_ai|Meta AI|meta.ai,metademolab.com,genspark.ai,manus.im,skywork.ai
+gemini|Gemini|gemini.google.com,generativelanguage.googleapis.com
+perplexity|Perplexity|perplexity.ai
+github|GitHub|github.com
+telegram|Telegram|telegram.org
+twitter|Twitter(X)|x.com,twitter.com
+whatsapp|WhatsApp|whatsapp.com
+facebook|Facebook|facebook.com
+amazon|Amazon|amazon.com
+apple|Apple|apple.com
+microsoft|Microsoft|microsoft.com,copilot.microsoft.com,bing.com
+crypto|Crypto|okx.com,bybit.com,binance.com
+youtube|YouTube|youtube.com,googlevideo.com
+tiktok|TikTok|tiktok.com
+netflix|Netflix|netflix.com
+disney|Disney|disneyplus.com
+hbo|HBO|hbo.com
+spotify|Spotify|spotify.com
+steam|Steam|steampowered.com,steamcommunity.com
+game|Game|epicgames.com,ea.com,blizzard.com,ubisoft.com,playstation.com,nintendo.com
+google|Google|www.google.com,google.net
+foreign|国外|crunchyroll.com,crunchyrollcdn.com,crunchyrollsvc.com,reddit.com,nvidia.com
+'
+printf '%s\n' "$_HP_POLICIES" | while IFS='|' read -r _id _label _domains; do
+    [ -n "$_id" ] || continue
+    [ -s "$_HP_DIVERSION_DIR/$_id.txt" ] || printf '%s\n' "$_domains" | tr ',' '\n' > "$_HP_DIVERSION_DIR/$_id.txt"
+    uci set "homeproxy.$_id=domain_route"
+    uci set "homeproxy.$_id.enabled=1"
+    uci set "homeproxy.$_id.label=$_label"
+    uci set "homeproxy.$_id.node=urltest"
+    uci set "homeproxy.$_id.auto_urltest=1"
+    uci set "homeproxy.$_id.urltest_interrupt_exist_connections=0"
+    uci -q delete "homeproxy.$_id.urltest_nodes"
+done
+
 uci commit homeproxy
 
 /etc/init.d/homeproxy disable 2>/dev/null || true
