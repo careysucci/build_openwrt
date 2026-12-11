@@ -1,0 +1,42 @@
+--- a/root/etc/homeproxy/scripts/generate_client.uc
++++ b/root/etc/homeproxy/scripts/generate_client.uc
+@@ -871,8 +871,6 @@
+ 
+ 	/* Native auto_redirect pre-match: handle device and address exceptions first. */
+ 	const pre_match_control = add_control_pre_match_policy_rules(config.route.rules, 'main-out');
+-	if (routing_mode === 'bypass_mainland_china')
+-		add_wy_clash_rules(config.route.rules, true);
+ 
+ 	for (let group in domain_groups) {
+ 		const outbound = domain_group_outbound_tag(group);
+@@ -889,6 +887,10 @@
+ 		}
+ 	}
+ 
++	/* Wy.House: user domain groups override static service rules. */
++	if (routing_mode === 'bypass_mainland_china')
++		add_wy_clash_rules(config.route.rules, true);
++
+ 	if (tailscale_enabled) {
+ 		const direct_match = { inbound: tailscale_tag };
+ 		if (tailscale_advertise_exit_node) {
+@@ -917,8 +919,6 @@
+ 
+ 	push(config.route.rules, { action: 'sniff' });
+ 	const control = add_control_policy_rules(config.route.rules, 'main-out');
+-	if (routing_mode === 'bypass_mainland_china')
+-		add_wy_clash_rules(config.route.rules, false);
+ 
+ 	for (let group in domain_groups) {
+ 		const outbound = domain_group_outbound_tag(group);
+@@ -936,6 +936,10 @@
+ 			});
+ 	}
+ 
++	/* Wy.House: user domain groups override static service rules. */
++	if (routing_mode === 'bypass_mainland_china')
++		add_wy_clash_rules(config.route.rules, false);
++
+ 	if (tailscale_enabled)
+ 		push_route(config.route.rules, { preferred_by: tailscale_tag }, tailscale_tag);
+ 	add_control_fallback_rules(config.route.rules, control);

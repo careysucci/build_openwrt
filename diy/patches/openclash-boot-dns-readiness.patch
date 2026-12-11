@@ -1,0 +1,86 @@
+--- a/root/etc/init.d/openclash
++++ b/root/etc/init.d/openclash
+@@ -754,7 +754,7 @@
+    while ( [ -z "$(pidof clash)" ] && [ "$CORE_WAIT" -le 10 ] )
+    do
+       sleep 1
+-      let CORE_WAIT++
++      CORE_WAIT=$((CORE_WAIT + 1))
+    done
+ 
+    if [ -n "$en_mode_tun" ] || [ "$ipv6_mode" -eq 2 ] || [ "$ipv6_mode" -eq 3 ]; then
+@@ -770,7 +770,7 @@
+       while ( [ -n "$(pidof clash)" ] && [ -z "$($ip_ route list |grep utun)" ] && [ "$TUN_WAIT" -le 300 ] )
+       do
+          $ip_ link set utun up
+-         let TUN_WAIT++
++         TUN_WAIT=$((TUN_WAIT + 1))
+          sleep 1
+       done
+ 
+@@ -779,7 +779,7 @@
+          do
+             LOG_WARN "TUN Interface Start Failed, Try to Restart Again..."
+             start_run_core
+-            let TUN_RESTART++
++            TUN_RESTART=$((TUN_RESTART + 1))
+             sleep 300
+          done
+          if [ -n "$(pidof clash)" ] && [ -z "$($ip_ route list |grep utun)" ] && [ "$TUN_RESTART" -gt 3 ]; then
+@@ -794,7 +794,7 @@
+          do
+             ip -6 rule del oif utun table 2022
+             ip -6 route del default dev utun table 2022
+-            let CORE_WAIT++
++            CORE_WAIT=$((CORE_WAIT + 1))
+          done
+          if [ "$ipv6_mode" -eq 2 ] || [ "$ipv6_mode" -eq 3 ]; then
+             ip -6 route add default dev utun table "$PROXY_ROUTE_TABLE"
+@@ -815,7 +815,7 @@
+       while ( [ -n "$(pidof clash)" ] && [ "$CORE_HTTP_CODE" != "200" ] && [ "$TUN_WAIT" -le 300 ] && [ -n "$(echo ${lan_ip} | grep -Eo ${reg4})" ] )
+       do
+          CORE_HTTP_CODE=$(curl -m 5 -o /dev/null -s -w '%{http_code}' -H 'Content-Type: application/json' -H "Authorization: Bearer ${da_password}" -XGET http://${lan_ip}:${cn_port}/group)
+-         let TUN_WAIT++
++         TUN_WAIT=$((TUN_WAIT + 1))
+          sleep 1
+       done
+       if [ -z "$(echo ${lan_ip} | grep -Eo ${reg4})" ]; then
+@@ -1330,7 +1330,7 @@
+       do
+          sleep 3
+          nft -f '/etc/openclash/china_ip_route.ipset'
+-         let CHNROUTE_WAIT++
++         CHNROUTE_WAIT=$((CHNROUTE_WAIT + 1))
+       done
+ 
+       if [ "$enable_redirect_dns" != "2" ]; then
+@@ -1796,7 +1796,7 @@
+          do
+             sleep 3
+             nft -f '/etc/openclash/china_ip6_route.ipset'
+-            let CHNROUTE_WAIT++
++            CHNROUTE_WAIT=$((CHNROUTE_WAIT + 1))
+          done
+ 
+          if [ "$enable_redirect_dns" != "2" ]; then
+@@ -4048,5 +4048,20 @@
+       LOG_OUT "Enable Delay Start, OpenClash Will Start After【$delay_start】Seconds..."
+       sleep "$delay_start"
+    fi
++   # Wy.House: PVE onboot does not guarantee that AdGuard Home accepts DNS.
++   if [ "$enable" == "1" ]; then
++      DNS_WAIT=0
++      while ! nslookup -type=a localhost 172.16.3.6 >/dev/null 2>&1 || ! nslookup -type=a localhost 172.16.3.7 >/dev/null 2>&1; do
++         if [ "$DNS_WAIT" -ge 120 ]; then
++            LOG_WARN "AdGuard Home DNS readiness check timed out after 120 seconds..."
++            break
++         fi
++         sleep 2
++         DNS_WAIT=$((DNS_WAIT + 2))
++      done
++      if [ "$DNS_WAIT" -lt 120 ]; then
++         LOG_OUT "AdGuard Home DNS is ready on 172.16.3.6 and 172.16.3.7..."
++      fi
++   fi
+    restart
+ }

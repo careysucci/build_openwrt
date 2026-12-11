@@ -265,9 +265,7 @@ proxy-groups:
 # 规则引擎（rules）
 # ========================
 rules:
-  - SRC-IP-CIDR,172.16.3.7/32,DIRECT,no-resolve   # 国内DNS服务器(.7)直连
-  - SRC-IP-CIDR,172.16.3.6/32,国外,no-resolve      # 国外DNS服务器(.6)强制走代理（已移除对 .6 的 UDP 443 拦截，确保其上游畅通）
-  # 局域网与私有地址置顶直连
+  # 私有目标必须先于源地址代理规则，避免 .6 的内网 PTR 查询被送往远端节点
   - RULE-SET,Private/Domain,DIRECT
   - RULE-SET,Private/IP,DIRECT,no-resolve
   - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve
@@ -277,6 +275,8 @@ rules:
   - IP-CIDR6,::1/128,DIRECT,no-resolve
   - IP-CIDR6,fc00::/7,DIRECT,no-resolve
   - IP-CIDR6,fe80::/10,DIRECT,no-resolve
+  - SRC-IP-CIDR,172.16.3.7/32,DIRECT,no-resolve   # 国内DNS服务器(.7)直连
+  - SRC-IP-CIDR,172.16.3.6/32,国外,no-resolve      # 国外DNS服务器(.6)公网上游强制走代理
   # 纯国内测速站与 Apple 国内 CDN 置顶直连
   - DOMAIN-SUFFIX,speedtest.cn,DIRECT
   - DOMAIN-SUFFIX,chinabroadband.net,DIRECT

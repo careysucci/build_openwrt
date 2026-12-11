@@ -1,0 +1,232 @@
+--- a/root/etc/homeproxy/scripts/generate_client.uc
++++ b/root/etc/homeproxy/scripts/generate_client.uc
+@@ -352,6 +352,7 @@
+ }
+ 
+ function add_control_pre_match_policy_rules(rules, proxy_outbound) {
++	push_bypass(rules, tun_match({ ip_is_private: true }));
+ 	const control = get_control_matches();
+ 
+ 	if (control.restrict_to_list)
+@@ -368,11 +369,11 @@
+ }
+ 
+ function add_control_pre_match_fallback_rules(rules, control) {
+-	push_bypass(rules, tun_match({ ip_is_private: true }));
+ 	push_bypass(rules, tun_match(control.bypass_ports));
+ }
+ 
+ function add_control_policy_rules(rules, proxy_outbound) {
++	push(rules, { ip_is_private: true, action: 'route', outbound: 'direct-out' });
+ 	const control = get_control_matches();
+ 
+ 	/* A `bypass` rule without `outbound` only matches in auto-redirect pre-match
+@@ -393,7 +394,6 @@
+ }
+ 
+ function add_control_fallback_rules(rules, control) {
+-	push(rules, { ip_is_private: true, action: 'route', outbound: 'direct-out' });
+ 	push_route(rules, control.bypass_ports, 'direct-out');
+ }
+ 
+@@ -418,6 +418,140 @@
+ 		format: 'binary',
+ 		path: HP_DIR + '/resources/geosite_cn.srs'
+ 	});
++}
++
++/* Wy.House: Clash-equivalent routing. Named groups are independently visible. */
++const wy_service_geosites = [
++	'openai', 'anthropic', 'google-gemini', 'perplexity', 'github', 'telegram',
++	'x', 'whatsapp', 'facebook', 'amazon', 'apple', 'microsoft', 'okx', 'bybit',
++	'binance', 'youtube', 'tiktok', 'netflix', 'disney', 'hbo', 'spotify',
++	'reddit', 'nvidia', 'steam', 'epicgames', 'ea', 'blizzard',
++	'ubisoft', 'playstation', 'nintendo', 'google'
++];
++const wy_service_geoips = ['telegram', 'netflix', 'google'];
++const wy_service_policies = [
++	{ id: 'chatgpt', geosites: ['openai'] },
++	{ id: 'claude', geosites: ['anthropic'] },
++	{ id: 'meta_ai', domains: ['meta.ai', 'metademolab.com', 'genspark.ai', 'manus.im', 'skywork.ai'] },
++	{ id: 'gemini', geosites: ['google-gemini'] },
++	{ id: 'perplexity', geosites: ['perplexity'] },
++	{ id: 'github', geosites: ['github'] },
++	{ id: 'telegram', geosites: ['telegram'], geoips: ['telegram'] },
++	{ id: 'twitter', geosites: ['x'] },
++	{ id: 'whatsapp', geosites: ['whatsapp'] },
++	{ id: 'facebook', geosites: ['facebook'] },
++	{ id: 'amazon', geosites: ['amazon'] },
++	{ id: 'apple', geosites: ['apple'] },
++	{ id: 'microsoft', geosites: ['microsoft'], domains: ['copilot.microsoft.com', 'bing.com'] },
++	{ id: 'crypto', geosites: ['okx', 'bybit', 'binance'] },
++	{ id: 'youtube', geosites: ['youtube'] },
++	{ id: 'tiktok', geosites: ['tiktok'] },
++	{ id: 'netflix', geosites: ['netflix'], geoips: ['netflix'] },
++	{ id: 'disney', geosites: ['disney'] },
++	{ id: 'hbo', geosites: ['hbo'] },
++	{ id: 'spotify', geosites: ['spotify'] },
++	{ id: 'steam', geosites: ['steam'] },
++	{ id: 'game', geosites: ['epicgames', 'ea', 'blizzard', 'ubisoft', 'playstation', 'nintendo'] },
++	{ id: 'google', geosites: ['google'], geoips: ['google'] },
++	{ id: 'foreign', geosites: ['reddit', 'nvidia'] }
++];
++const wy_extra_geosites = ['private', 'apple-cn', 'category-ads-all', 'geolocation-!cn'];
++
++function add_wy_rule_set(rule_sets, kind, name) {
++	const tag = `wy-${kind}-${name}`;
++	push(rule_sets, {
++		type: 'remote',
++		tag,
++		format: 'binary',
++		url: `https://gh-proxy.org/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/${kind}/${name}.srs`,
++		initial_path: HP_DIR + `/resources/${tag}.srs`,
++		update_interval: '1d',
++		http_client: 'direct-http'
++	});
++}
++
++function add_wy_clash_rule_sets(rule_sets) {
++	for (let name in wy_service_geosites)
++		add_wy_rule_set(rule_sets, 'geosite', name);
++	for (let name in wy_service_geoips)
++		add_wy_rule_set(rule_sets, 'geoip', name);
++	for (let name in wy_extra_geosites)
++		add_wy_rule_set(rule_sets, 'geosite', name);
++}
++
++function add_wy_route(rules, match_rule, outbound, pre_match) {
++	if (pre_match) {
++		match_rule = tun_match(match_rule);
++		if (outbound === 'direct-out')
++			push_bypass(rules, match_rule);
++		else if (outbound)
++			push_route(rules, match_rule, outbound);
++		else
++			push(rules, { ...match_rule, action: 'reject' });
++		return;
++	}
++
++	if (outbound)
++		push_route(rules, match_rule, outbound);
++	else
++		push(rules, { ...match_rule, action: 'reject' });
++}
++
++function wy_policy_outbound(id) {
++	for (let group in domain_groups) {
++		if (group.id === id)
++			return domain_group_outbound_tag(group);
++	}
++	return 'main-out';
++}
++
++function add_wy_clash_rules(rules, pre_match) {
++	add_wy_route(rules, { rule_set: ['wy-geosite-private'] }, 'direct-out', pre_match);
++	add_wy_route(rules, { source_ip_cidr: ['172.16.3.7/32'] }, 'direct-out', pre_match);
++	add_wy_route(rules, { source_ip_cidr: ['172.16.3.6/32'] }, wy_policy_outbound('foreign'), pre_match);
++	add_wy_route(rules, { domain_suffix: ['speedtest.cn', 'chinabroadband.net'] }, 'direct-out', pre_match);
++	add_wy_route(rules, { rule_set: ['wy-geosite-apple-cn'] }, 'direct-out', pre_match);
++	add_wy_route(rules, { rule_set: ['wy-geosite-category-ads-all'] }, null, pre_match);
++	add_wy_route(rules, { domain_keyword: ['stun'] }, null, pre_match);
++	add_wy_route(rules, {
++		network: ['udp'],
++		port_range: ['3478:3479', '5349:5350', '19302:19309']
++	}, null, pre_match);
++	add_wy_route(rules, {
++		network: ['tcp'],
++		port_range: ['3478:3479', '5349:5350', '19302:19309']
++	}, null, pre_match);
++	add_wy_route(rules, {
++		rule_set: ['wy-geosite-youtube', 'wy-geosite-google'],
++		network: ['udp'],
++		port: [443]
++	}, null, pre_match);
++	add_wy_route(rules, {
++		rule_set: ['wy-geoip-google'],
++		network: ['udp'],
++		port: [443]
++	}, null, pre_match);
++	add_wy_route(rules, { domain_keyword: ['browserleaks'] }, wy_policy_outbound('foreign'), pre_match);
++	add_wy_route(rules, {
++		domain_suffix: ['browserleaks.com', 'browserleaks.org', 'ippure.com', 'ping0.cc',
++			'ipinfo.io', 'ip-api.com', 'ipify.org', 'ident.me']
++	}, wy_policy_outbound('foreign'), pre_match);
++	add_wy_route(rules, {
++		domain_suffix: ['crunchyroll.com', 'crunchyrollcdn.com', 'crunchyrollsvc.com']
++	}, wy_policy_outbound('foreign'), pre_match);
++	for (let policy in wy_service_policies) {
++		const outbound = wy_policy_outbound(policy.id);
++		if (policy.domains)
++			add_wy_route(rules, { domain_suffix: policy.domains }, outbound, pre_match);
++		if (policy.geosites)
++			add_wy_route(rules, {
++				rule_set: map(policy.geosites, (name) => `wy-geosite-${name}`)
++			}, outbound, pre_match);
++		if (policy.geoips)
++			add_wy_route(rules, {
++				rule_set: map(policy.geoips, (name) => `wy-geoip-${name}`)
++			}, outbound, pre_match);
++	}
+ }
+ 
+ function parse_dnsserver(server_addr, default_protocol) {
+@@ -773,6 +907,8 @@
+ 
+ 	/* Native auto_redirect pre-match: handle device and address exceptions first. */
+ 	const pre_match_control = add_control_pre_match_policy_rules(config.route.rules, 'main-out');
++	if (routing_mode === 'bypass_mainland_china')
++		add_wy_clash_rules(config.route.rules, true);
+ 
+ 	for (let group in domain_groups) {
+ 		const outbound = domain_group_outbound_tag(group);
+@@ -806,11 +942,19 @@
+ 
+ 	if (routing_mode === 'bypass_mainland_china') {
+ 		push_bypass(config.route.rules, tun_match({ rule_set: 'geosite-cn' }));
++		add_wy_route(config.route.rules, {
++			rule_set: ['wy-geosite-geolocation-!cn']
++		}, wy_policy_outbound('foreign'), true);
+ 		push_bypass(config.route.rules, tun_match({ rule_set: 'geoip-cn' }));
++		add_wy_route(config.route.rules, {
++			ip_cidr: ['224.0.0.0/4', '240.0.0.0/4', 'ff00::/8']
++		}, 'direct-out', true);
+ 	}
+ 
+ 	push(config.route.rules, { action: 'sniff' });
+ 	const control = add_control_policy_rules(config.route.rules, 'main-out');
++	if (routing_mode === 'bypass_mainland_china')
++		add_wy_clash_rules(config.route.rules, false);
+ 
+ 	for (let group in domain_groups) {
+ 		const outbound = domain_group_outbound_tag(group);
+@@ -838,22 +982,29 @@
+ 			action: 'route',
+ 			outbound: 'direct-out'
+ 		});
++		add_wy_route(config.route.rules, {
++			rule_set: ['wy-geosite-geolocation-!cn']
++		}, wy_policy_outbound('foreign'), false);
+ 		push(config.route.rules, {
+ 			rule_set: 'geoip-cn',
+ 			action: 'route',
+ 			outbound: 'direct-out'
+ 		});
++		add_wy_route(config.route.rules, {
++			ip_cidr: ['224.0.0.0/4', '240.0.0.0/4', 'ff00::/8']
++		}, 'direct-out', false);
+ 	}
+ 
+-	config.route.final = 'main-out';
++	config.route.final = wy_policy_outbound('foreign');
+ 
+ 	for (let group in domain_groups) {
+ 		add_inline_domain_rule_set(config.route.rule_set, group, 'suffix');
+ 		add_inline_domain_rule_set(config.route.rule_set, group, 'keyword');
+ 	}
+ 
+ 	if (routing_mode === 'bypass_mainland_china') {
+ 		add_mainland_rule_sets(config.route.rule_set);
++		add_wy_clash_rule_sets(config.route.rule_set);
+ 	}
+ 
+ 	if (isEmpty(config.route.rule_set))

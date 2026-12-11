@@ -6,7 +6,7 @@
 #
 # Purpose: 提供订阅驱动的安全初始化配置：
 #   - 全端口进入 TUN 规则，国内明确直连，其余只走代理，故障时不回退直连
-#   - 境外 DoH 经代理，国内 DoH 直连，不向公网发送明文 DNS
+#   - 境外 DNS 由 .6 处理，国内 DNS 由 .7 处理；公网 DoH 仅作为 .6 上游
 #   - 订阅更新后自动纳管全部有效节点到 URLTest，并强制证书校验
 #   - 普通 TLS 节点缺少指纹时使用 chrome uTLS；保留订阅中的 REALITY/ECH
 #
@@ -22,10 +22,9 @@
     return 0 2>/dev/null || exit 0
 }
 
-# 主 DNS 会固定 detour=main-out，必须使用可从公网到达的 DoH；内网 .6
-# 不能填在这里，否则会让远端节点访问其自身网络的 172.16.3.6。
-_HP_DNS_CN='https://223.5.5.5/dns-query'
-_HP_DNS_FOREIGN='https://1.1.1.1/dns-query'
+# LAN DNS stays direct; public DoH is configured as .6's upstream instead.
+_HP_DNS_CN='172.16.3.7'
+_HP_DNS_FOREIGN='172.16.3.6'
 
 # ── 当前 small/HomeProxy 的 UCI 语义 ─────────────────────────
 uci set homeproxy.config=homeproxy
@@ -47,7 +46,7 @@ uci -q delete homeproxy.config.main_udp_node
 uci -q delete homeproxy.config.sniff_override
 uci -q delete homeproxy.config.dns_strategy
 
-# 对 IP 形式的 DoH 不需要额外引导解析；境外查询经 main-out，国内查询直连。
+# LAN 地址由生成器识别并直连，避免把内网 DNS 发送给远端节点。
 uci set homeproxy.config.dns_server="$_HP_DNS_FOREIGN"
 uci set homeproxy.config.china_dns_server="$_HP_DNS_CN"
 uci set homeproxy.config.dashboard_enabled='1'
@@ -81,12 +80,65 @@ esac
 uci set homeproxy.server=homeproxy
 uci set homeproxy.server.enabled='0'
 
+# LuCI reads these files directly; empty files are not populated by rule-set patches.
+_HP_DIVERSION_DIR='/etc/homeproxy/diversion'
+mkdir -p "$_HP_DIVERSION_DIR"
+chmod 0755 "$_HP_DIVERSION_DIR"
+[ -s "$_HP_DIVERSION_DIR/direct.txt" ] || printf '%s\n' \
+    'speedtest.cn' 'chinabroadband.net' > "$_HP_DIVERSION_DIR/direct.txt"
+[ -s "$_HP_DIVERSION_DIR/proxy.txt" ] || printf '%s\n' \
+    'browserleaks' 'browserleaks.com' 'browserleaks.org' \
+    'ipinfo.io' 'ip-api.com' 'ipify.org' 'ident.me' 'ping0.cc' 'ippure.com' \
+    > "$_HP_DIVERSION_DIR/proxy.txt"
+
+# Mirror OpenClash's named proxy policies. The generator binds the complete
+# GeoSite/GeoIP sets to these outbounds; these lists remain LuCI-editable.
+uci -q delete homeproxy.ai
+rm -f "$_HP_DIVERSION_DIR/ai.txt"
+_HP_POLICIES='
+chatgpt|ChatGPT|openai.com,oaistatic.com,oaiusercontent.com,chatgpt.com
+claude|Claude|anthropic.com,claude.ai
+meta_ai|Meta AI|meta.ai,metademolab.com,genspark.ai,manus.im,skywork.ai
+gemini|Gemini|gemini.google.com,generativelanguage.googleapis.com
+perplexity|Perplexity|perplexity.ai
+github|GitHub|github.com
+telegram|Telegram|telegram.org
+twitter|Twitter(X)|x.com,twitter.com
+whatsapp|WhatsApp|whatsapp.com
+facebook|Facebook|facebook.com
+amazon|Amazon|amazon.com
+apple|Apple|apple.com
+microsoft|Microsoft|microsoft.com,copilot.microsoft.com,bing.com
+crypto|Crypto|okx.com,bybit.com,binance.com
+youtube|YouTube|youtube.com,googlevideo.com
+tiktok|TikTok|tiktok.com
+netflix|Netflix|netflix.com
+disney|Disney|disneyplus.com
+hbo|HBO|hbo.com
+spotify|Spotify|spotify.com
+steam|Steam|steampowered.com,steamcommunity.com
+game|Game|epicgames.com,ea.com,blizzard.com,ubisoft.com,playstation.com,nintendo.com
+google|Google|www.google.com,google.net
+foreign|国外|crunchyroll.com,crunchyrollcdn.com,crunchyrollsvc.com,reddit.com,nvidia.com
+'
+printf '%s\n' "$_HP_POLICIES" | while IFS='|' read -r _id _label _domains; do
+    [ -n "$_id" ] || continue
+    [ -s "$_HP_DIVERSION_DIR/$_id.txt" ] || printf '%s\n' "$_domains" | tr ',' '\n' > "$_HP_DIVERSION_DIR/$_id.txt"
+    uci set "homeproxy.$_id=domain_route"
+    uci set "homeproxy.$_id.enabled=1"
+    uci set "homeproxy.$_id.label=$_label"
+    uci set "homeproxy.$_id.node=urltest"
+    uci set "homeproxy.$_id.auto_urltest=1"
+    uci set "homeproxy.$_id.urltest_interrupt_exist_connections=0"
+    uci -q delete "homeproxy.$_id.urltest_nodes"
+done
+
 uci commit homeproxy
 
 /etc/init.d/homeproxy disable 2>/dev/null || true
 /etc/init.d/homeproxy stop 2>/dev/null || true
 
-echo "[36-homeproxy] 已配置全端口规则、DoH 分流和订阅自动 URLTest，默认禁用"
+echo "[36-homeproxy] 已配置全端口规则、.6/.7 DNS 分流和订阅自动 URLTest，默认禁用"
 echo "[36-homeproxy] 一键接入：/root/setup-homeproxy.sh '你的订阅URL'"
 echo "[36-homeproxy] 也可在 LuCI 替换订阅并更新节点，再手动启用 HomeProxy。"
 echo "[36-homeproxy] 切换前必须停止其他透明代理；WebRTC 仍需浏览器侧加固。"

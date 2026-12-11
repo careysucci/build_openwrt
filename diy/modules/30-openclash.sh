@@ -17,6 +17,10 @@
     return 0 2>/dev/null || exit 0
 }
 
+# ── Startup delay ─────────────────────────────────────────────
+# Wait for the independently started .6/.7 AdGuard Home guests before DNS takeover.
+uci set openclash.config.delay_start='120'
+
 # ── Config file path ──────────────────────────────────────────
 uci set openclash.config.config_path='/etc/openclash/config/clash-all-noicon-clash.yaml'
 
@@ -149,16 +153,20 @@ uci set openclash.config.yacd_type='Meta'
 
 # ── Default state: DISABLED ───────────────────────────────────
 # OpenClash requires a subscription before it can proxy traffic.
-# With 0 nodes: tproxy is active but all foreign traffic (including .6 DNS
-# upstreams like 1.1.1.1:443) finds no proxy → timeout → broken internet.
-# Solution: ship as disabled. User fills subscription URL via OpenClash UI,
-# then enables. Until then: no tproxy → dnsmasq uses ISP DNS → full internet.
+# Ship as disabled so no empty proxy configuration is started. The fallback
+# helper keeps dnsmasq on .7 for China/Private/Apple-CN and .6 for everything
+# else; it never enables ISP/public DNS or a foreign .7 fallback.
 uci set openclash.config.enable='0'
 
 uci commit openclash
 echo "[30-openclash] UCI pre-configured to match clash-all-noicon-clash.yaml"
 /etc/init.d/openclash disable 2>/dev/null || true
 echo "[30-openclash] OpenClash disabled by default — enable after adding subscription URL"
+
+if [ -x /usr/share/openclash/openclash_dns_fallback.sh ]; then
+    /usr/share/openclash/openclash_dns_fallback.sh
+    echo "[30-openclash] Stopped-mode DNS configured: China=.7, default=.6, no WAN fallback"
+fi
 
 # ── Subscription (OpenClash native management) ────────────────
 # DESIGN: This build uses mihomo proxy-providers (YAML: proxy-providers.cc-auto)

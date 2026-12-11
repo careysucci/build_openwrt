@@ -1,6 +1,6 @@
 --- a/root/etc/homeproxy/scripts/update_subscriptions.uc
 +++ b/root/etc/homeproxy/scripts/update_subscriptions.uc
-@@ -1232,6 +1232,33 @@
+@@ -1232,6 +1232,38 @@
  		}
  	});
  
@@ -26,6 +26,11 @@
 +
 +		if (!length(managed_nodes))
 +			die('Automatic URLTest has no usable proxy nodes.');
++
++		uci.foreach(uciconfig, 'domain_route', (cfg) => {
++			if (cfg.node === 'urltest' && cfg.auto_urltest === '1')
++				uci.set(uciconfig, cfg['.name'], 'urltest_nodes', managed_nodes);
++		});
 +
 +		uci.set(uciconfig, 'config', 'main_node', 'urltest');
 +		uci.set(uciconfig, 'config', 'main_urltest_nodes', managed_nodes);

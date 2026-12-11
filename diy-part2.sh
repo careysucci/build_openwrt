@@ -184,10 +184,16 @@ HP_URLTEST_PATCH="${GITHUB_WORKSPACE:-$PWD}/diy/patches/homeproxy-subscription-b
 HP_DNS_PATCH="${GITHUB_WORKSPACE:-$PWD}/diy/patches/homeproxy-dns-bootstrap.patch"
 HP_DNS_FINAL_PATCH="${GITHUB_WORKSPACE:-$PWD}/diy/patches/homeproxy-dns-final.patch"
 HP_DNS_FAILCLOSED_PATCH="${GITHUB_WORKSPACE:-$PWD}/diy/patches/homeproxy-dns-failclosed.patch"
+HP_DNS_LAN_PATCH="${GITHUB_WORKSPACE:-$PWD}/diy/patches/homeproxy-dns-lan-direct.patch"
+HP_ROUTING_PATCH="${GITHUB_WORKSPACE:-$PWD}/diy/patches/homeproxy-clash-routing.patch"
+HP_DIVERSION_PATCH="${GITHUB_WORKSPACE:-$PWD}/diy/patches/homeproxy-diversion-priority.patch"
 HP_URLTEST_MARKER='Wy.House: opt-in subscription bootstrap.'
 HP_DNS_MARKER='Wy.House: encrypted bootstrap DNS.'
 HP_DNS_FINAL_MARKER='Wy.House: main DNS is the final resolver.'
 HP_DNS_FAILCLOSED_MARKER='Wy.House: fail closed on main DNS errors.'
+HP_DNS_LAN_MARKER='Wy.House: LAN resolvers stay direct.'
+HP_ROUTING_MARKER='Wy.House: Clash-equivalent routing.'
+HP_DIVERSION_MARKER='Wy.House: user domain groups override static service rules.'
 # Builds without luci-app-homeproxy skip these patches entirely. When the
 # package is present every check below stays fatal: these security-sensitive
 # DNS/subscription patches must never be silently skipped.
@@ -195,10 +201,52 @@ if [ ! -d "$HP_PKG_DIR" ]; then
     echo "[DIY-P2] luci-app-homeproxy not present, skipping HomeProxy patches"
 elif [ ! -f "$HP_UPDATER" ] || [ ! -f "$HP_GENERATOR" ] || \
    [ ! -f "$HP_URLTEST_PATCH" ] || [ ! -f "$HP_DNS_PATCH" ] || \
-   [ ! -f "$HP_DNS_FINAL_PATCH" ] || [ ! -f "$HP_DNS_FAILCLOSED_PATCH" ]; then
+   [ ! -f "$HP_DNS_FINAL_PATCH" ] || [ ! -f "$HP_DNS_FAILCLOSED_PATCH" ] || \
+   [ ! -f "$HP_DNS_LAN_PATCH" ] || [ ! -f "$HP_ROUTING_PATCH" ] || \
+   [ ! -f "$HP_DIVERSION_PATCH" ]; then
     echo "[ERROR] HomeProxy scripts or bootstrap patches are missing"
     exit 1
 fi
+
+install_homeproxy_rule_sets() {
+    local resource_dir="$HP_PKG_DIR/root/etc/homeproxy/resources"
+    local service_geosites="openai anthropic google-gemini perplexity github telegram x whatsapp facebook amazon apple microsoft okx bybit binance youtube tiktok netflix disney hbo spotify reddit nvidia steam epicgames ea blizzard ubisoft playstation nintendo google"
+    local extra_geosites="private apple-cn category-ads-all geolocation-!cn"
+    local service_geoips="telegram netflix google"
+    local kind name tag destination temporary raw_url proxy_url
+
+    mkdir -p "$resource_dir"
+    for kind in geosite geoip; do
+        if [ "$kind" = "geosite" ]; then
+            name="$service_geosites $extra_geosites"
+        else
+            name="$service_geoips"
+        fi
+        for tag in $name; do
+            destination="$resource_dir/wy-$kind-$tag.srs"
+            temporary="$destination.tmp"
+            raw_url="https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/$kind/$tag.srs"
+            proxy_url="https://gh-proxy.org/$raw_url"
+            echo "[DIY-P2] Installing HomeProxy $kind/$tag initial rule set..."
+            if curl -fL --connect-timeout 15 --max-time 120 --retry 2 "$proxy_url" -o "$temporary" || \
+               curl -fL --connect-timeout 15 --max-time 120 --retry 2 "$raw_url" -o "$temporary"; then
+                if [ ! -s "$temporary" ]; then
+                    echo "[ERROR] Downloaded an empty HomeProxy rule set: $kind/$tag"
+                    rm -f "$temporary"
+                    exit 1
+                fi
+                mv "$temporary" "$destination"
+            elif [ -s "$destination" ]; then
+                rm -f "$temporary"
+                echo "[WARN] Rule-set download failed; keeping existing $kind/$tag"
+            else
+                rm -f "$temporary"
+                echo "[ERROR] Unable to provide initial HomeProxy rule set: $kind/$tag"
+                exit 1
+            fi
+        done
+    done
+}
 
 apply_homeproxy_patch() {
     local target_file="$1" patch_file="$2" marker="$3" label="$4"
@@ -215,10 +263,37 @@ apply_homeproxy_patch() {
 }
 # Independent transactions also recover correctly from a half-applied tree.
 if [ -d "$HP_PKG_DIR" ]; then
+    install_homeproxy_rule_sets
     apply_homeproxy_patch "$HP_UPDATER" "$HP_URLTEST_PATCH" "$HP_URLTEST_MARKER" "subscription bootstrap"
     apply_homeproxy_patch "$HP_GENERATOR" "$HP_DNS_PATCH" "$HP_DNS_MARKER" "encrypted bootstrap DNS"
     apply_homeproxy_patch "$HP_GENERATOR" "$HP_DNS_FINAL_PATCH" "$HP_DNS_FINAL_MARKER" "final DNS"
     apply_homeproxy_patch "$HP_GENERATOR" "$HP_DNS_FAILCLOSED_PATCH" "$HP_DNS_FAILCLOSED_MARKER" "fail-closed DNS"
+    apply_homeproxy_patch "$HP_GENERATOR" "$HP_DNS_LAN_PATCH" "$HP_DNS_LAN_MARKER" "LAN direct DNS"
+    apply_homeproxy_patch "$HP_GENERATOR" "$HP_ROUTING_PATCH" "$HP_ROUTING_MARKER" "Clash routing"
+    apply_homeproxy_patch "$HP_GENERATOR" "$HP_DIVERSION_PATCH" "$HP_DIVERSION_MARKER" "diversion priority"
+fi
+
+OC_PKG_DIR="$TARGET_DIR/feeds/small/luci-app-openclash"
+OC_INIT="$OC_PKG_DIR/root/etc/init.d/openclash"
+OC_BOOT_PATCH="${GITHUB_WORKSPACE:-$PWD}/diy/patches/openclash-boot-dns-readiness.patch"
+OC_LIFECYCLE_PATCH="${GITHUB_WORKSPACE:-$PWD}/diy/patches/openclash-dns-lifecycle.patch"
+OC_BOOT_MARKER='Wy.House: PVE onboot does not guarantee that AdGuard Home accepts DNS.'
+OC_LIFECYCLE_MARKER='Wy.House: never revive WAN/public DNS when the core stops.'
+if [ -f "$OC_INIT" ]; then
+    [ -f "$OC_BOOT_PATCH" ] && [ -f "$OC_LIFECYCLE_PATCH" ] || {
+        echo "[ERROR] OpenClash DNS readiness/lifecycle patch is missing"
+        exit 1
+    }
+    if ! grep -Fq "$OC_BOOT_MARKER" "$OC_INIT"; then
+        echo "[DIY-P2] Applying OpenClash DNS readiness patch..."
+        patch --dry-run -d "$OC_PKG_DIR" -p1 < "$OC_BOOT_PATCH"
+        patch -d "$OC_PKG_DIR" -p1 < "$OC_BOOT_PATCH"
+    fi
+    if ! grep -Fq "$OC_LIFECYCLE_MARKER" "$OC_INIT"; then
+        echo "[DIY-P2] Applying OpenClash DNS lifecycle patch..."
+        patch --dry-run -d "$OC_PKG_DIR" -p1 < "$OC_LIFECYCLE_PATCH"
+        patch -d "$OC_PKG_DIR" -p1 < "$OC_LIFECYCLE_PATCH"
+    fi
 fi
 
 # ===== Fix luci-app-netspeedtest stale dependency (LEDE only) =====

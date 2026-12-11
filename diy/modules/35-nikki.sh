@@ -35,8 +35,36 @@ uci set nikki.proxy.proxy_tcp_dport='0-65535'
 uci set nikki.proxy.proxy_udp_dport='0-65535'
 uci set nikki.proxy.bypass_china_mainland_ip='1'
 
-# DNS, inbound ports and API settings remain in nikki-config.yaml.
-# Only explicitly configured LuCI Mixin values override that profile.
+# LuCI Mixin 默认会覆盖 profile 的 API、端口、TUN 和 DNS 字段，必须显式对齐。
+uci set nikki.mixin=mixin
+uci set nikki.mixin.log_level='warning'
+uci set nikki.mixin.mode='rule'
+uci set nikki.mixin.ipv6='1'
+uci set nikki.mixin.unify_delay='1'
+uci set nikki.mixin.tcp_concurrent='0'
+uci set nikki.mixin.api_listen='127.0.0.1:9091'
+uci set nikki.mixin.api_secret='nk_7Xm2pQ9wR4tK8vL1nJ6cF3bA5yD0e'
+uci set nikki.mixin.allow_lan='1'
+uci set nikki.mixin.http_port='7900'
+uci set nikki.mixin.socks_port='7901'
+uci set nikki.mixin.mixed_port='7903'
+uci set nikki.mixin.redir_port='7902'
+uci set nikki.mixin.tproxy_port='7905'
+uci set nikki.mixin.authentication='0'
+uci set nikki.mixin.tun_enabled='0'
+uci set nikki.mixin.dns_enabled='1'
+uci set nikki.mixin.dns_listen='0.0.0.0:7884'
+uci set nikki.mixin.dns_ipv6='1'
+uci set nikki.mixin.dns_mode='redir-host'
+uci set nikki.mixin.fake_ip_range='198.20.0.1/16'
+uci set nikki.mixin.dns_respect_rules='0'
+uci set nikki.mixin.dns_nameserver='0'
+uci set nikki.mixin.dns_nameserver_policy='0'
+uci set nikki.mixin.sniffer='1'
+uci set nikki.mixin.sniffer_sniff_dns_mapping='1'
+uci set nikki.mixin.sniffer_sniff_pure_ip='1'
+
+# 其余 DNS 上游、分流规则和订阅地址仅由 nikki-config.yaml 管理。
 
 # --- Disable auto-start until a subscription has been imported ---
 # /root/setup-nikki.sh stops other transparent proxies before starting Nikki.
