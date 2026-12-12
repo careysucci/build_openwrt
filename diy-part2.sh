@@ -364,6 +364,9 @@ if [ -d "$TARGET_DIR/package/base-files/files/etc" ]; then
     fi
 fi
 
+# ===== Update status page metrics =====
+python3 "${GITHUB_WORKSPACE:-$PWD}/diy/scripts/apply-status-metrics.py" "$TARGET_DIR"
+
 # ===== Get git commit ID =====
 echo "[DIY-P2] Getting git commit ID..."
 pushd "$TARGET_DIR" || exit

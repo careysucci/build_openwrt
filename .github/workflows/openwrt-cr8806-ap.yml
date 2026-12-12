@@ -156,7 +156,9 @@ jobs:
           # Inject CR8806 device support into the official 25.12 tree
           # (must happen before defconfig so the device target exists).
           bash $GITHUB_WORKSPACE/$ADAPT_SH
-          ./scripts/feeds update -a && ./scripts/feeds install -a
+          ./scripts/feeds update -a
+          python3 "$GITHUB_WORKSPACE/diy/scripts/apply-status-metrics.py" .
+          ./scripts/feeds install -a
           cp -f $GITHUB_WORKSPACE/${{ env.CONFIG_FILE }} .config
           make defconfig
 
