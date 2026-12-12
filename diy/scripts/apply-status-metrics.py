@@ -67,7 +67,7 @@ RPC_METHODS = {
 }
 
 METRICS = '''		var tempText = tempinfo.tempinfo || '',
-		    cpuTemp = tempText.match(/CPU:\\s*([0-9.]+°C)/)?.[1] || '?',
+		    cpuTemp = tempText.match(/CPU:\\s*([0-9.]+°C)/)?.[1] || '-',
 		    wifiTemp = tempText.match(/WiFi:\\s*([^,]+)/)?.[1],
 		    metrics = [
 			E('span', { 'style': 'white-space: nowrap' }, [
@@ -75,7 +75,7 @@ METRICS = '''		var tempText = tempinfo.tempinfo || '',
 			])
 		    ];
 
-		if (wifiTemp) {
+		if (wifiTemp && L.hasSystemFeature('wifi')) {
 			metrics.push(E('span', { 'style': 'white-space: nowrap' }, [
 				'WiFi ', wifiTemp
 			]));
