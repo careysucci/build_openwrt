@@ -368,15 +368,17 @@ fi
 echo "[DIY-P2] Getting git commit ID..."
 pushd "$TARGET_DIR" || exit
 SHORT_COMMIT=$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")
-echo "[DIY-P2] Short commit ID: $SHORT_COMMIT"
 popd || exit
+PROJECT_COMMIT=$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")
+RELEASE_COMMIT="${SHORT_COMMIT}+${PROJECT_COMMIT}"
+echo "[DIY-P2] Source commit: $SHORT_COMMIT; project commit: $PROJECT_COMMIT"
 
 # ===== Update OpenWrt release info =====
 echo "[DIY-P2] Updating OpenWrt release info..."
 if [ -f "$TARGET_DIR/package/base-files/files/etc/openwrt_release" ]; then
     sed -i "s/%D/${RELEASE_NAME}/g" "$TARGET_DIR/package/base-files/files/etc/openwrt_release" || true
     sed -i "s/%V/${DATE4}/g" "$TARGET_DIR/package/base-files/files/etc/openwrt_release" || true
-    sed -i "s/%C/git-${SHORT_COMMIT}/g" "$TARGET_DIR/package/base-files/files/etc/openwrt_release" || true
+    sed -i "s/%C/git-${RELEASE_COMMIT}/g" "$TARGET_DIR/package/base-files/files/etc/openwrt_release" || true
     sed -i "s/Openwrt/${RELEASE_NAME}/g" "$TARGET_DIR/package/base-files/files/etc/openwrt_release" || true
 fi
 
@@ -385,7 +387,7 @@ echo "[DIY-P2] Updating OS release info..."
 if [ -f "$TARGET_DIR/package/base-files/files/usr/lib/os-release" ]; then
     sed -i "s/%D/${RELEASE_NAME}/g" "$TARGET_DIR/package/base-files/files/usr/lib/os-release" || true
     sed -i "s/%V/${DATE4}/g" "$TARGET_DIR/package/base-files/files/usr/lib/os-release" || true
-    sed -i "s/%C/git-${SHORT_COMMIT}/g" "$TARGET_DIR/package/base-files/files/usr/lib/os-release" || true
+    sed -i "s/%C/git-${RELEASE_COMMIT}/g" "$TARGET_DIR/package/base-files/files/usr/lib/os-release" || true
 fi
 
 # ===== Update mkversion for LuCI (target-specific) =====

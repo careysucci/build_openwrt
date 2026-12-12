@@ -28,7 +28,9 @@ fi
 
 # ===== Git commit ID (for release branding) =====
 SHORT_COMMIT=$(git -C "$TARGET_DIR" rev-parse --short HEAD 2>/dev/null || echo "unknown")
-echo "[DIY-AP] Source commit: $SHORT_COMMIT"
+PROJECT_COMMIT=$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")
+RELEASE_COMMIT="${SHORT_COMMIT}+${PROJECT_COMMIT}"
+echo "[DIY-AP] Source commit: $SHORT_COMMIT; project commit: $PROJECT_COMMIT"
 
 # ===== Customize banner (selectable per build) =====
 # BANNER_FILE (workflow dispatch input, default per build family) picks
@@ -64,16 +66,16 @@ fi
 if [ -f "$TARGET_DIR/package/base-files/files/etc/openwrt_release" ]; then
     sed -i "s/%D/${RELEASE_NAME}/g" "$TARGET_DIR/package/base-files/files/etc/openwrt_release" || true
     sed -i "s/%V/${DATE4}/g" "$TARGET_DIR/package/base-files/files/etc/openwrt_release" || true
-    sed -i "s/%C/git-${SHORT_COMMIT}/g" "$TARGET_DIR/package/base-files/files/etc/openwrt_release" || true
+    sed -i "s/%C/git-${RELEASE_COMMIT}/g" "$TARGET_DIR/package/base-files/files/etc/openwrt_release" || true
     sed -i "s/Openwrt/${RELEASE_NAME}/g" "$TARGET_DIR/package/base-files/files/etc/openwrt_release" || true
-    echo "[DIY-AP] openwrt_release branded: ${RELEASE_NAME} ${DATE4} git-${SHORT_COMMIT}"
+    echo "[DIY-AP] openwrt_release branded: ${RELEASE_NAME} ${DATE4} git-${RELEASE_COMMIT}"
 fi
 
 # ===== Brand os-release =====
 if [ -f "$TARGET_DIR/package/base-files/files/usr/lib/os-release" ]; then
     sed -i "s/%D/${RELEASE_NAME}/g" "$TARGET_DIR/package/base-files/files/usr/lib/os-release" || true
     sed -i "s/%V/${DATE4}/g" "$TARGET_DIR/package/base-files/files/usr/lib/os-release" || true
-    sed -i "s/%C/git-${SHORT_COMMIT}/g" "$TARGET_DIR/package/base-files/files/usr/lib/os-release" || true
+    sed -i "s/%C/git-${RELEASE_COMMIT}/g" "$TARGET_DIR/package/base-files/files/usr/lib/os-release" || true
 fi
 
 # ===== Install first-boot AP provisioning =====
