@@ -1,0 +1,30 @@
+Subject: [PATCH] net: dsa: yt921x: Fix truncated FDB update values
+
+YT921X_FDB_IN1 contains the FID and entry status above bit 15, while
+YT921X_FDB_IN2 contains the egress port mask above bit 15. Passing these
+values through u16 parameters truncates all of them when an existing FDB
+entry is updated.
+
+Keep the register values 32-bit wide so port joins and leaves preserve the
+FID, entry status and egress ports.
+
+---
+ drivers/net/dsa/yt921x.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/dsa/yt921x.c b/drivers/net/dsa/yt921x.c
+index 46534127d070..7e2f58e3b8d4 100644
+--- a/drivers/net/dsa/yt921x.c
++++ b/drivers/net/dsa/yt921x.c
+@@ -1359,7 +1359,7 @@ yt921x_fdb_flush_port(struct yt921x_priv *priv, int port, bool flush_static)
+ 
+ static int
+-yt921x_fdb_add_index_in12(struct yt921x_priv *priv, u16 index, u16 ctrl1,
+-			  u16 ctrl2)
++yt921x_fdb_add_index_in12(struct yt921x_priv *priv, u16 index, u32 ctrl1,
++			  u32 ctrl2)
+ {
+ 	u32 ctrl;
+ 	u32 val;
+-- 
+2.53.0
