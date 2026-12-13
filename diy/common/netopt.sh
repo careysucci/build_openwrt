@@ -35,6 +35,12 @@ set_cpu_governor() {
 # queue to an IRQ; forcing every queue onto every CPU destroys queue locality,
 # increases packet reordering and was the main throughput regression on PVE.
 clear_forced_rps_xps() {
+    case "$(cat /tmp/sysinfo/board_name 2>/dev/null)" in
+        xiaomi,cr881x|redmi,ax3000)
+            # These APs use packet_steering-managed RPS/XPS settings.
+            return 0
+            ;;
+    esac
     local iface="$1" q file
     for q in /sys/class/net/"$iface"/queues/rx-*; do
         [ -d "$q" ] || continue

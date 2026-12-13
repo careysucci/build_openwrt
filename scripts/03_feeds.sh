@@ -22,7 +22,7 @@ log_progress "Running DIY Part 1 (before feeds)..."
 if [ -f "${WORKSPACE}/${DIY_P1_SH}" ]; then
   chmod +x "${WORKSPACE}/${DIY_P1_SH}"
   cd "${WORKSPACE}" || exit 1
-  source "${WORKSPACE}/${DIY_P1_SH}" || log_warn "DIY P1 warning"
+  bash "${WORKSPACE}/${DIY_P1_SH}" || log_warn "DIY P1 warning"
   cd "${WORKSPACE}/${TARGET_MATRIX}" || exit 1
 else
   log_warn "DIY Part 1 script not found"

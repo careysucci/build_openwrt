@@ -24,7 +24,7 @@ if [ -f "${WORKSPACE}/${DIY_P2_SH}" ]; then
   export GITHUB_WORKSPACE="${WORKSPACE}"
   export GITHUB_TOKEN="${GITHUB_TOKEN:-}"
   cd "${WORKSPACE}" || exit 1
-  source "${WORKSPACE}/${DIY_P2_SH}" || log_warn "DIY P2 warning"
+  bash "${WORKSPACE}/${DIY_P2_SH}" || log_warn "DIY P2 warning"
   cd "${WORKSPACE}/${TARGET_MATRIX}" || exit 1
 else
   log_warn "DIY Part 2 script not found"

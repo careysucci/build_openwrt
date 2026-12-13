@@ -6,7 +6,7 @@
 # =============================================================
 
 # LuCI language
-uci set luci.main.lang=zh_cn
+uci set luci.main.lang=zh_Hans
 uci commit luci
 
 # Timezone (CST-8 = UTC+8, POSIX TZ convention)
@@ -45,10 +45,16 @@ uci set dhcp.lan.ra_management='1'
 uci set dhcp.lan.ra_default='1'
 uci commit dhcp
 
-# LAN IP (matches config_generate patch in diy-part2)
-uci set network.lan.ipaddr='172.16.3.18'
-uci set network.lan.netmask='255.255.248.0'
-uci set network.lan.ip6assign='64'
+# LAN IP: only replace the factory default, never a deployed address.
+lan_cur_ip="$(uci -q get network.lan.ipaddr)"
+lan_cur_ip="${lan_cur_ip%%/*}"
+if [ -z "$lan_cur_ip" ] || [ "$lan_cur_ip" = "192.168.1.1" ]; then
+    uci set network.lan.ipaddr='172.16.3.18'
+    uci set network.lan.netmask='255.255.248.0'
+    uci set network.lan.ip6assign='64'
+else
+    echo "[10-system] lan already at $lan_cur_ip — keeping it"
+fi
 uci commit network
 
 # Wireless: x86 has no wifi hardware — skip gracefully
@@ -61,10 +67,8 @@ fi
 # Stamp release with first-boot date
 sed -i '/DISTRIB_REVISION/d'    /etc/openwrt_release
 sed -i '/DISTRIB_RELEASE/d'     /etc/openwrt_release
-sed -i '/DISTRIB_DESCRIPTION/d' /etc/openwrt_release
 echo "DISTRIB_REVISION='v$(date +'%Y.%m.%d')'"    >> /etc/openwrt_release
 echo "DISTRIB_RELEASE='v$(date +'%Y.%m.%d')'"     >> /etc/openwrt_release
-echo "DISTRIB_DESCRIPTION='Openwrt '"              >> /etc/openwrt_release
 
 # LuCI version.lua — brand as Wy.House (covers 23.05 / 24.10 / 25.12 / future)
 _ver_lua=/usr/lib/lua/luci/version.lua

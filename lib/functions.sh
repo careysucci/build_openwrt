@@ -250,7 +250,7 @@ organize_artifacts() {
         rm_safe config.buildinfo feeds.buildinfo profiles.json version.buildinfo
         
         # Copy firmware files
-        cp_safe * "$output_dir/" 2>/dev/null || true
+        cp -f -- * "$output_dir/" || return 1
         
         cd - || continue
       fi

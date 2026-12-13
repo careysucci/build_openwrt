@@ -32,6 +32,7 @@ HOSTNAME="${HOSTNAME:-localhost}"
 WORKSPACE="$(pwd)"
 BUILD_TEMP_DIR="${WORKSPACE}/.tmp"
 export WORKSPACE BUILD_DATE BUILD_USER HOSTNAME BUILD_TEMP_DIR
+export GITHUB_WORKSPACE="${WORKSPACE}"
 
 # Environment setup
 export DEBIAN_FRONTEND=noninteractive
@@ -80,7 +81,7 @@ export IMG_PREFIX="WyHouse"
 export GOLANG_VERSON="${GOLANG_VERSION}"
 
 # Trap for cleanup on error
-trap 'on_error' ERR
+trap 'on_error "$LINENO"' ERR
 trap 'log_info "Build interrupted"; exit 130' INT
 
 on_error() {

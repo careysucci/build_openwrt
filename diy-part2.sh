@@ -152,14 +152,6 @@ if [ "$TARGET_DIR" = "official" ]; then
 fi
 fi  # end of the dae package-presence gate
 
-# ===== Fix kmod-nf-ipt conflicts for Linux 6.12+ =====
-echo "[DIY-P2] Checking for kmod-nf-ipt fix..."
-if [ -f "$GITHUB_WORKSPACE/fix-kmod-nf-ipt-linux612.sh" ]; then
-    echo "[DIY-P2] Running firewall4/nftables fix script..."
-    chmod +x "$GITHUB_WORKSPACE/fix-kmod-nf-ipt-linux612.sh"
-    "$GITHUB_WORKSPACE/fix-kmod-nf-ipt-linux612.sh" || echo "[DIY-P2] Fix script completed with warnings"
-fi
-
 # ===== Clean duplicate packages from small feed =====
 echo "[DIY-P2] Cleaning duplicate packages from small feed..."
 if [ "$TARGET_DIR" = "official" ]; then
@@ -286,13 +278,21 @@ if [ -f "$OC_INIT" ]; then
     }
     if ! grep -Fq "$OC_BOOT_MARKER" "$OC_INIT"; then
         echo "[DIY-P2] Applying OpenClash DNS readiness patch..."
-        patch --dry-run -d "$OC_PKG_DIR" -p1 < "$OC_BOOT_PATCH"
-        patch -d "$OC_PKG_DIR" -p1 < "$OC_BOOT_PATCH"
+        patch --dry-run -d "$OC_PKG_DIR" -p1 < "$OC_BOOT_PATCH" || exit 1
+        patch -d "$OC_PKG_DIR" -p1 < "$OC_BOOT_PATCH" || exit 1
+        grep -Fq "$OC_BOOT_MARKER" "$OC_INIT" || {
+            echo "[ERROR] OpenClash DNS readiness marker is missing after patching"
+            exit 1
+        }
     fi
     if ! grep -Fq "$OC_LIFECYCLE_MARKER" "$OC_INIT"; then
         echo "[DIY-P2] Applying OpenClash DNS lifecycle patch..."
-        patch --dry-run -d "$OC_PKG_DIR" -p1 < "$OC_LIFECYCLE_PATCH"
-        patch -d "$OC_PKG_DIR" -p1 < "$OC_LIFECYCLE_PATCH"
+        patch --dry-run -d "$OC_PKG_DIR" -p1 < "$OC_LIFECYCLE_PATCH" || exit 1
+        patch -d "$OC_PKG_DIR" -p1 < "$OC_LIFECYCLE_PATCH" || exit 1
+        grep -Fq "$OC_LIFECYCLE_MARKER" "$OC_INIT" || {
+            echo "[ERROR] OpenClash DNS lifecycle marker is missing after patching"
+            exit 1
+        }
     fi
 fi
 

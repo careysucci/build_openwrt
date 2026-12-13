@@ -1,165 +1,68 @@
 #!/bin/bash
 #
 # File name: fix-kmod-nf-ipt-linux612.sh
-# Description: Fix kmod-nf-ipt conflicts for Linux 6.12+
+# Description: Force the legacy iptables kmods off for Linux 6.12+
 #
-# Supports both Official OpenWrt and LEDE (Lean's) OpenWrt
-# Detects kernel version from OpenWrt source, not .config
-#
+# The kernel series is read from the target's KERNEL_PATCHVER, never from .config.
+# The build tree's .config is edited when it exists; otherwise the source config,
+# which build Step 06 copies into the tree later.
 
-set -e
+set -euo pipefail
 
 TARGET_DIR="${TARGET_MATRIX:-.}"
-CONFIG_FILE="$GITHUB_WORKSPACE/${CONFIG_FILE}"
 OPENWRT_DIR="$GITHUB_WORKSPACE/$TARGET_DIR"
 
-echo "[INFO] Fixing kernel configuration for firewall4 (nftables)..."
-echo "[INFO] Target: $TARGET_DIR (official or lede)"
+CONFIG="$OPENWRT_DIR/.config"
+if [ ! -f "$CONFIG" ]; then
+    if [ -z "${CONFIG_FILE:-}" ] || [ ! -f "$GITHUB_WORKSPACE/$CONFIG_FILE" ]; then
+        echo "[ERROR] Neither $OPENWRT_DIR/.config nor \$CONFIG_FILE exists"
+        exit 1
+    fi
+    CONFIG="$GITHUB_WORKSPACE/$CONFIG_FILE"
+fi
 
-# Check if .config exists
-if [ ! -f "$CONFIG_FILE" ]; then
-    echo "[ERROR] Config file not found: $CONFIG_FILE"
+echo "[INFO] Checking legacy iptables kmods for Linux 6.12+..."
+echo "[INFO] Target: $TARGET_DIR, config: $CONFIG"
+
+# ===== KERNEL SERIES DETECTION =====
+KERNEL_SERIES=""
+BOARD=$(sed -n 's/^CONFIG_TARGET_BOARD="\([^"]*\)".*/\1/p' "$CONFIG" | head -1)
+
+# Method 1: target/linux/<board>/Makefile (KERNEL_PATCHVER:=6.12)
+if [ -n "$BOARD" ] && [ -f "$OPENWRT_DIR/target/linux/$BOARD/Makefile" ]; then
+    KERNEL_SERIES=$(sed -n 's/^KERNEL_PATCHVER[[:space:]]*[:?]*=[[:space:]]*\([0-9]\+\.[0-9]\+\).*/\1/p' \
+        "$OPENWRT_DIR/target/linux/$BOARD/Makefile" | head -1)
+    [ -n "$KERNEL_SERIES" ] && echo "[INFO] Kernel series from target/linux/$BOARD/Makefile: $KERNEL_SERIES"
+fi
+
+# Method 2: include/kernel-version.mk (older trees keep x.y.z inline)
+if [ -z "$KERNEL_SERIES" ] && [ -f "$OPENWRT_DIR/include/kernel-version.mk" ]; then
+    KERNEL_SERIES=$(grep "KERNEL_VERSION" "$OPENWRT_DIR/include/kernel-version.mk" \
+        | grep -oE '[0-9]+\.[0-9]+' | head -1 || true)
+    [ -n "$KERNEL_SERIES" ] && echo "[INFO] Kernel series from kernel-version.mk: $KERNEL_SERIES"
+fi
+
+if [ -z "$KERNEL_SERIES" ]; then
+    echo "[ERROR] Could not determine the kernel series of $TARGET_DIR; leaving $CONFIG untouched"
     exit 1
 fi
 
-# ===== UNIVERSAL KERNEL VERSION DETECTION =====
-# Works for both Official OpenWrt and LEDE
-KERNEL_VERSION=""
+MAJOR=${KERNEL_SERIES%%.*}
+MINOR=${KERNEL_SERIES#*.}
+echo "[INFO] Detected kernel series: $MAJOR.$MINOR"
 
-# Method 1: include/kernel-version.mk (both official and LEDE)
-if [ -f "$OPENWRT_DIR/include/kernel-version.mk" ]; then
-    KERNEL_VERSION=$(grep "KERNEL_VERSION" "$OPENWRT_DIR/include/kernel-version.mk" | grep -oE "[0-9]+\.[0-9]+\.[0-9]+" | head -1)
-    if [ -n "$KERNEL_VERSION" ]; then
-        echo "[INFO] Kernel from kernel-version.mk: $KERNEL_VERSION"
-    fi
+# ===== CONFIGURATION =====
+if [ "$MAJOR" -lt 6 ] || { [ "$MAJOR" -eq 6 ] && [ "$MINOR" -lt 12 ]; }; then
+    echo "[INFO] Linux $MAJOR.$MINOR is older than 6.12 - no changes needed"
+    exit 0
 fi
 
-# Method 2: target/linux/generic/Makefile.defaults (official)
-if [ -z "$KERNEL_VERSION" ] && [ -f "$OPENWRT_DIR/target/linux/generic/Makefile.defaults" ]; then
-    KERNEL_VERSION=$(grep -i "KERNEL_VERSION" "$OPENWRT_DIR/target/linux/generic/Makefile.defaults" | grep -oE "[0-9]+\.[0-9]+\.[0-9]+" | head -1)
-    if [ -n "$KERNEL_VERSION" ]; then
-        echo "[INFO] Kernel from Makefile.defaults: $KERNEL_VERSION"
+echo "[ACTION] Linux $MAJOR.$MINOR detected (>= 6.12) - forcing legacy iptables kmods off..."
+for pkg in kmod-nf-ipt kmod-nf-ipt6 kmod-ipt-core kmod-iptables kmod-ip6tables; do
+    if grep -q "^CONFIG_PACKAGE_${pkg}=[ym]$" "$CONFIG"; then
+        sed -i "s/^CONFIG_PACKAGE_${pkg}=[ym]$/CONFIG_PACKAGE_${pkg}=n/" "$CONFIG"
+        echo "[ACTION] CONFIG_PACKAGE_${pkg}=n"
     fi
-fi
+done
 
-# Method 3: target/linux/x86/Makefile (x86 specific)
-if [ -z "$KERNEL_VERSION" ] && [ -f "$OPENWRT_DIR/target/linux/x86/Makefile" ]; then
-    KERNEL_VERSION=$(grep "KERNEL" "$OPENWRT_DIR/target/linux/x86/Makefile" | grep -oE "[0-9]+\.[0-9]+\.[0-9]+" | head -1)
-    if [ -n "$KERNEL_VERSION" ]; then
-        echo "[INFO] Kernel from x86/Makefile: $KERNEL_VERSION"
-    fi
-fi
-
-# Method 4: Fallback - check .config after defconfig
-if [ -z "$KERNEL_VERSION" ] && [ -f "$CONFIG_FILE" ]; then
-    # Check for CONFIG_LINUX_KERNEL_VERSION (official)
-    KERNEL_VERSION=$(grep "CONFIG_LINUX_KERNEL_VERSION" "$CONFIG_FILE" | cut -d'=' -f2 | tr -d '"' 2>/dev/null || echo "")
-    if [ -n "$KERNEL_VERSION" ]; then
-        echo "[INFO] Kernel from .config (CONFIG_LINUX_KERNEL_VERSION): $KERNEL_VERSION"
-    fi
-
-    # Check for comment format (both official and LEDE)
-    if [ -z "$KERNEL_VERSION" ]; then
-        KERNEL_VERSION=$(grep "^# Linux" "$CONFIG_FILE" | grep -oE "[0-9]+\.[0-9]+\.[0-9]+" | head -1)
-        if [ -n "$KERNEL_VERSION" ]; then
-            echo "[INFO] Kernel from .config comment: $KERNEL_VERSION"
-        fi
-    fi
-fi
-
-# Method 5: Check build directory (last resort, after initial make)
-if [ -z "$KERNEL_VERSION" ] && [ -d "$OPENWRT_DIR/build_dir" ]; then
-    echo "[INFO] Checking build directory for kernel version..."
-    KERNEL_VERSION=$(find "$OPENWRT_DIR/build_dir" -type d -name "linux-*" 2>/dev/null | grep -oE "[0-9]+\.[0-9]+\.[0-9]+" | head -1)
-    if [ -n "$KERNEL_VERSION" ]; then
-        echo "[INFO] Found kernel in build_dir: $KERNEL_VERSION"
-    fi
-fi
-
-echo "[INFO] Final detected kernel version: ${KERNEL_VERSION:-unknown}"
-
-# ===== CONFIGURATION LOGIC =====
-if [ -n "$KERNEL_VERSION" ]; then
-    MAJOR=$(echo "$KERNEL_VERSION" | cut -d'.' -f1)
-    MINOR=$(echo "$KERNEL_VERSION" | cut -d'.' -f2)
-
-    if [ "$MAJOR" -gt 6 ] || ([ "$MAJOR" -eq 6 ] && [ "$MINOR" -ge 12 ]); then
-        echo "[ACTION] Linux ${MAJOR}.${MINOR} detected (>= 6.12) - Configuring for firewall4..."
-
-        # Remove any conflicting iptables configs
-        echo "[ACTION] Cleaning iptables package configurations..."
-        sed -i '/CONFIG_PACKAGE_kmod-nf-ipt=/d' "$CONFIG_FILE" 2>/dev/null || true
-        sed -i '/CONFIG_PACKAGE_kmod-nf-ipt6=/d' "$CONFIG_FILE" 2>/dev/null || true
-        sed -i '/CONFIG_PACKAGE_kmod-ipt-core=/d' "$CONFIG_FILE" 2>/dev/null || true
-        sed -i '/CONFIG_PACKAGE_kmod-iptables=/d' "$CONFIG_FILE" 2>/dev/null || true
-        sed -i '/CONFIG_PACKAGE_kmod-ip6tables=/d' "$CONFIG_FILE" 2>/dev/null || true
-
-        # Remove kernel-level iptables configs if present
-        echo "[ACTION] Cleaning kernel-level iptables configurations..."
-        sed -i '/CONFIG_IP_NF_IPTABLES=/d' "$CONFIG_FILE" 2>/dev/null || true
-        sed -i '/CONFIG_IP_NF_FILTER=/d' "$CONFIG_FILE" 2>/dev/null || true
-        sed -i '/CONFIG_IP_NF_MANGLE=/d' "$CONFIG_FILE" 2>/dev/null || true
-        sed -i '/CONFIG_IP_NF_TARGET_REJECT=/d' "$CONFIG_FILE" 2>/dev/null || true
-        sed -i '/CONFIG_IP_NF_NAT=/d' "$CONFIG_FILE" 2>/dev/null || true
-        sed -i '/CONFIG_IP6_NF_IPTABLES=/d' "$CONFIG_FILE" 2>/dev/null || true
-        sed -i '/CONFIG_IP6_NF_FILTER=/d' "$CONFIG_FILE" 2>/dev/null || true
-        sed -i '/CONFIG_IP6_NF_MANGLE=/d' "$CONFIG_FILE" 2>/dev/null || true
-
-        # Append firewall4 (nftables) configurations
-        echo "[ACTION] Adding firewall4 (nftables) configurations..."
-        cat >> "$CONFIG_FILE" << 'FIREWALL_CONFIG'
-
-# ===== Linux 6.12+ Firewall4 (nftables) Configuration =====
-# Disable iptables at kernel compilation level
-CONFIG_IP_NF_IPTABLES=n
-CONFIG_IP_NF_FILTER=n
-CONFIG_IP_NF_MANGLE=n
-CONFIG_IP_NF_TARGET_REJECT=n
-CONFIG_IP_NF_TARGET_REJECT_SNAT=n
-CONFIG_IP_NF_NAT=n
-CONFIG_IP_NF_TARGET_MASQUERADE=n
-CONFIG_IP6_NF_IPTABLES=n
-CONFIG_IP6_NF_FILTER=n
-CONFIG_IP6_NF_MANGLE=n
-
-# Enable nftables modules
-CONFIG_NF_TABLES=y
-CONFIG_NF_TABLES_NETDEV=y
-CONFIG_NF_TABLES_INET=y
-CONFIG_NF_TABLES_IPV4=y
-CONFIG_NF_TABLES_IPV6=y
-
-FIREWALL_CONFIG
-
-        echo "[SUCCESS] Configured for Linux ${MAJOR}.${MINOR} with firewall4 (nftables)"
-        echo "[INFO] ✓ iptables disabled at kernel level"
-        echo "[INFO] ✓ nftables enabled for firewall4"
-    else
-        echo "[INFO] Linux ${MAJOR}.${MINOR} detected (< 6.12) - No changes needed"
-        echo "[INFO] LEDE typically uses older kernels - skipping firewall4 optimization"
-    fi
-else
-    echo "[WARNING] Could not detect kernel version"
-    echo "[INFO] Applying default firewall4 (nftables) configuration as fallback..."
-
-    # Remove old configs if present
-    sed -i '/CONFIG_IP_NF_IPTABLES=/d' "$CONFIG_FILE" 2>/dev/null || true
-    sed -i '/CONFIG_IP6_NF_IPTABLES=/d' "$CONFIG_FILE" 2>/dev/null || true
-
-    # Apply firewall4 as default
-    cat >> "$CONFIG_FILE" << 'FIREWALL_CONFIG'
-
-# ===== Default firewall4 (nftables) configuration =====
-# Applied when kernel version cannot be detected
-CONFIG_IP_NF_IPTABLES=n
-CONFIG_IP6_NF_IPTABLES=n
-CONFIG_NF_TABLES=y
-CONFIG_NF_TABLES_NETDEV=y
-CONFIG_NF_TABLES_INET=y
-
-FIREWALL_CONFIG
-
-    echo "[INFO] Default firewall4 config applied"
-fi
-
-echo "[INFO] Kernel configuration fix complete"
+echo "[SUCCESS] Legacy iptables kmods are disabled for Linux $MAJOR.$MINOR; run 'make defconfig' next"

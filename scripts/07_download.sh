@@ -21,7 +21,7 @@ cd "${WORKSPACE}/${TARGET_MATRIX}" || exit 1
 # Backup config before download
 log_progress "Backing up configuration..."
 if [ -f ./.config ]; then
-  cp_safe ./.config "${WORKSPACE}/diy/common/.config"
+  cp_safe ./.config "${WORKSPACE}/output/config.before-download.config"
 fi
 
 # Download packages
