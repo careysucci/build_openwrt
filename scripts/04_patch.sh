@@ -26,7 +26,8 @@ if [ -f "${WORKSPACE}/fix-kmod-nf-ipt-linux612.sh" ]; then
   if "${WORKSPACE}/fix-kmod-nf-ipt-linux612.sh" 2>&1; then
     log_success "Firewall4 fix applied"
   else
-    log_warn "Firewall4 fix script warning"
+    log_error "Firewall4 fix script failed"
+    exit 1
   fi
 else
   log_info "Firewall4 fix script not found, skipping"

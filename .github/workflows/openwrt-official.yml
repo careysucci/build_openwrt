@@ -186,7 +186,7 @@ jobs:
           if [ -f "$GITHUB_WORKSPACE/fix-kmod-nf-ipt-linux612.sh" ]; then
             echo "[WORKFLOW] Running firewall4 configuration fix..."
             chmod +x "$GITHUB_WORKSPACE/fix-kmod-nf-ipt-linux612.sh"
-            "$GITHUB_WORKSPACE/fix-kmod-nf-ipt-linux612.sh" || echo "[WORKFLOW] Fix script completed with status: $?"
+            "$GITHUB_WORKSPACE/fix-kmod-nf-ipt-linux612.sh"
             cd ${{ env.TARGET_MATRIX }}
             make defconfig
             echo "[WORKFLOW] Configuration finalized"

@@ -47,8 +47,12 @@ uci commit dhcp
 
 # LAN IP: only replace the factory default, never a deployed address.
 lan_cur_ip="$(uci -q get network.lan.ipaddr)"
-lan_cur_ip="${lan_cur_ip%%/*}"
-if [ -z "$lan_cur_ip" ] || [ "$lan_cur_ip" = "192.168.1.1" ]; then
+lan_single_ip=
+case "$lan_cur_ip" in
+    *[[:space:]]*) ;;
+    *) lan_single_ip="${lan_cur_ip%%/*}" ;;
+esac
+if [ -z "$lan_cur_ip" ] || [ "$lan_single_ip" = "192.168.1.1" ]; then
     uci set network.lan.ipaddr='172.16.3.18'
     uci set network.lan.netmask='255.255.248.0'
     uci set network.lan.ip6assign='64'

@@ -74,7 +74,7 @@ next_func(connect);
 
 void dobind(int sockfd)
 {
-	if (source && sockfd < 1024 && !is_bound[sockfd]) {
+	if (source && sockfd >= 0 && sockfd < 1024 && !is_bound[sockfd]) {
 		set_next_bind();
 		if (next_bind(sockfd, source, sockaddr_size)) {
 			perror("failed to bind to ip address");
@@ -128,7 +128,7 @@ int bind (int sockfd, const struct sockaddr *addr, socklen_t addrlen)
 		((struct sockaddr_in6*)addr)->sin6_addr = source6.sin6_addr;
 	}
 #endif
-	if (sockfd < 1024)
+	if (sockfd >= 0 && sockfd < 1024)
 		is_bound[sockfd] = 1;
 	return next_bind(sockfd, addr, addrlen);
 }
@@ -136,7 +136,7 @@ int bind (int sockfd, const struct sockaddr *addr, socklen_t addrlen)
 int close (int sockfd)
 {
 	set_next_close();
-	if (sockfd < 1024)
+	if (sockfd >= 0 && sockfd < 1024)
 		is_bound[sockfd]=0;
 	return next_close(sockfd);
 }

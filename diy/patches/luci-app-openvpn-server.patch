@@ -1,10 +1,9 @@
 --- a/luci-app-openvpn-server/root/etc/uci-defaults/luci-openvpn
 +++ b/luci-app-openvpn-server/root/etc/uci-defaults/luci-openvpn
-@@ -1,4 +1,9 @@
+@@ -1,4 +1,8 @@
  #!/bin/sh
  
-+if [ ! "$(grep "myvpn" /etc/config/openvpn)" ]; then
-+	rm -f /etc/config/openvpn
++if [ ! -f /etc/config/openvpn ] && [ -f /etc/config/openvpn-opkg ]; then
 +	mv -f /etc/config/openvpn-opkg /etc/config/openvpn
 +fi
 +

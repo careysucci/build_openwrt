@@ -22,7 +22,7 @@ log_progress "Running DIY Part 1 (before feeds)..."
 if [ -f "${WORKSPACE}/${DIY_P1_SH}" ]; then
   chmod +x "${WORKSPACE}/${DIY_P1_SH}"
   cd "${WORKSPACE}" || exit 1
-  bash "${WORKSPACE}/${DIY_P1_SH}" || log_warn "DIY P1 warning"
+  bash "${WORKSPACE}/${DIY_P1_SH}"
   cd "${WORKSPACE}/${TARGET_MATRIX}" || exit 1
 else
   log_warn "DIY Part 1 script not found"
@@ -31,7 +31,7 @@ fi
 log_progress "Updating feeds..."
 if ./scripts/feeds update -a 2>&1; then
   log_progress "Installing feeds..."
-  ./scripts/feeds install -a 2>&1 || log_warn "Feed install warning"
+  ./scripts/feeds install -a 2>&1
   if [ "${TARGET_MATRIX}" = "official" ]; then
     # HomeProxy AI Edition requires the matching sing-box from the same feed.
     # A cross-feed selection can otherwise fail only during APK rootfs assembly.

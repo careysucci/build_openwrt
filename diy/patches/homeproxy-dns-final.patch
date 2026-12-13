@@ -1,7 +1,7 @@
 --- a/root/etc/homeproxy/scripts/generate_client.uc
 +++ b/root/etc/homeproxy/scripts/generate_client.uc
 @@ -503,7 +503,8 @@ const config = {};
- 		...parse_dnsserver(dns_server, 'tcp')
+ 		...main_dns
  	});
 -	/* Bypass mode resolves everything unmatched through the mainland server. */
 -	config.dns.final = (routing_mode === 'bypass_mainland_china') ? 'china-dns' : 'main-dns';

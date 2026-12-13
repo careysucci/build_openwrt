@@ -35,9 +35,9 @@ set_cpu_governor() {
 # queue to an IRQ; forcing every queue onto every CPU destroys queue locality,
 # increases packet reordering and was the main throughput regression on PVE.
 clear_forced_rps_xps() {
-    case "$(cat /tmp/sysinfo/board_name 2>/dev/null)" in
-        xiaomi,cr881x|redmi,ax3000)
-            # These APs use packet_steering-managed RPS/XPS settings.
+    # These boards leave RPS/XPS to packet_steering.
+    case "$(uname -m):$(cat /tmp/sysinfo/board_name 2>/dev/null)" in
+        x86_64:*|*:xiaomi,cr881x|*:redmi,ax3000)
             return 0
             ;;
     esac
@@ -163,9 +163,10 @@ apply_tcp_tuning() {
 
     # --- fq (Fair Queue) qdisc ---
     # BBR requires fq for packet pacing; without it BBR falls back to burst mode.
-    if [ -f /proc/sys/net/core/default_qdisc ]; then
-        echo "fq" > /proc/sys/net/core/default_qdisc 2>/dev/null || true
+    if [ -f /proc/sys/net/core/default_qdisc ] && echo "fq" > /proc/sys/net/core/default_qdisc 2>/dev/null; then
         echo "[netopt] default qdisc: fq"
+    else
+        echo "[netopt] default qdisc: fq unavailable (kmod-sch-fq not installed), keeping kernel default"
     fi
 
     # --- TCP buffer sizes (min / default / max) ---
@@ -210,8 +211,8 @@ apply_tcp_tuning() {
     echo "16384" > /proc/sys/net/core/somaxconn 2>/dev/null || true
     echo "16384" > /proc/sys/net/ipv4/tcp_max_syn_backlog 2>/dev/null || true
 
-    # RPS is intentionally disabled: virtio/RSS multiqueue preserves queue/CPU
-    # locality better than software redistribution on this router workload.
+    # virtio/RSS multiqueue keeps queue/CPU locality; packet steering is off on
+    # x86 unless configured, so there are no RPS flows to accelerate.
     echo "0" > /proc/sys/net/core/rps_sock_flow_entries 2>/dev/null || true
 
     # --- Port range (multi-WAN needs more ephemeral ports) ---
@@ -230,9 +231,10 @@ apply_tcp_tuning() {
     # When bridge is used (br-lan), kernel by default passes bridged frames
     # through nftables/iptables. This is unnecessary for routed traffic and
     # adds significant per-packet overhead at 5Gbps.
-    echo "0" > /proc/sys/net/bridge/bridge-nf-call-iptables  2>/dev/null || true
-    echo "0" > /proc/sys/net/bridge/bridge-nf-call-ip6tables 2>/dev/null || true
-    echo "0" > /proc/sys/net/bridge/bridge-nf-call-arptables 2>/dev/null || true
+    for proto in iptables ip6tables arptables; do
+        [ -e "/proc/sys/net/bridge/bridge-nf-call-$proto" ] &&
+            echo "0" > "/proc/sys/net/bridge/bridge-nf-call-$proto" 2>/dev/null || true
+    done
     echo "[netopt] bridge-nf-call disabled (no bridged traffic through nftables)"
 
     # --- Misc TCP optimizations ---
@@ -251,6 +253,24 @@ apply_tcp_tuning() {
     echo "0" > /proc/sys/net/ipv4/conf/all/rp_filter 2>/dev/null || true
     echo "0" > /proc/sys/net/ipv4/conf/default/rp_filter 2>/dev/null || true
     echo "[netopt] TCP: tw_reuse, fin_timeout=15, rp_filter=0, no_slow_start_after_idle"
+}
+
+# x86: keep RPS/XPS off unless a steering mode is configured explicitly.
+# packet_steering rewrites rps_cpus on every interface event, which overrides
+# clear_forced_rps_xps, so the policy has to be set on packet_steering itself.
+set_packet_steering() {
+    [ "$(uname -m)" = "x86_64" ] || return 0
+
+    local mode
+    mode=$(uci -q get network.globals.packet_steering)
+    if [ -n "$mode" ]; then
+        echo "[netopt] packet steering: mode $mode (configured), kept"
+        return 0
+    fi
+    uci set network.globals.packet_steering='0'
+    uci commit network
+    /etc/init.d/packet_steering reload
+    echo "[netopt] packet steering: 0 (RPS/XPS off)"
 }
 
 # ---- Main entrypoints -------------------------------------------------------
@@ -276,7 +296,10 @@ start() {
         echo "[netopt] irqbalance enabled; manual IRQ affinity disabled"
     fi
 
-    # 4. Per-interface optimization (physical NICs)
+    # 4. RPS/XPS policy
+    set_packet_steering
+
+    # 5. Per-interface optimization (physical NICs)
     ifaces=$(get_physical_ifaces)
     if [ -z "$ifaces" ]; then
         echo "[netopt] no physical NICs found"
@@ -291,7 +314,7 @@ start() {
         done
     fi
 
-    # 5. PPPoE/PPP WAN interfaces — clear legacy forced RPS and enlarge TX queue.
+    # 6. PPPoE/PPP WAN interfaces — clear legacy forced RPS and enlarge TX queue.
     for iface in $(get_ppp_ifaces); do
         echo "[netopt] optimizing PPPoE iface: $iface"
         clear_forced_rps_xps "$iface"

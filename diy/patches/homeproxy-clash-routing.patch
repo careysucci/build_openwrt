@@ -1,14 +1,14 @@
 --- a/root/etc/homeproxy/scripts/generate_client.uc
 +++ b/root/etc/homeproxy/scripts/generate_client.uc
-@@ -352,6 +352,7 @@
+@@ -340,6 +340,7 @@
  }
  
- function add_control_pre_match_policy_rules(rules, proxy_outbound) {
+ function add_control_pre_match_policy_rules(rules, control, proxy_outbound) {
 +	push_bypass(rules, tun_match({ ip_is_private: true }));
- 	const control = get_control_matches();
- 
  	if (control.restrict_to_list)
-@@ -368,11 +369,11 @@
+ 		push_bypass(rules, tun_unlisted_match(control.listed_source));
+ 	else
+@@ -353,11 +354,11 @@
  }
  
  function add_control_pre_match_fallback_rules(rules, control) {
@@ -16,12 +16,12 @@
  	push_bypass(rules, tun_match(control.bypass_ports));
  }
  
- function add_control_policy_rules(rules, proxy_outbound) {
+ function add_control_policy_rules(rules, control, proxy_outbound) {
 +	push(rules, { ip_is_private: true, action: 'route', outbound: 'direct-out' });
- 	const control = get_control_matches();
- 
  	/* A `bypass` rule without `outbound` only matches in auto-redirect pre-match
-@@ -393,7 +394,6 @@
+ 	   and is skipped for established or non-auto-redirect connections, so list
+ 	   mode needs a normal-path counterpart: otherwise traffic from devices that
+@@ -375,7 +376,6 @@
  }
  
  function add_control_fallback_rules(rules, control) {
@@ -29,12 +29,10 @@
  	push_route(rules, control.bypass_ports, 'direct-out');
  }
  
-@@ -418,6 +418,140 @@
- 		format: 'binary',
- 		path: HP_DIR + '/resources/geosite_cn.srs'
+@@ -402,6 +402,140 @@
  	});
-+}
-+
+ }
+ 
 +/* Wy.House: Clash-equivalent routing. Named groups are independently visible. */
 +const wy_service_geosites = [
 +	'openai', 'anthropic', 'google-gemini', 'perplexity', 'github', 'telegram',
@@ -167,19 +165,21 @@
 +				rule_set: map(policy.geoips, (name) => `wy-geoip-${name}`)
 +			}, outbound, pre_match);
 +	}
++}
++
+ function reject_dnsserver(option, reason) {
+ 	rejectConfig(sprintf('%s.%s.%s. %s', uciconfig, ucimain, option, reason));
  }
- 
- function parse_dnsserver(server_addr, default_protocol) {
-@@ -773,6 +907,8 @@
- 
+@@ -781,6 +915,8 @@
  	/* Native auto_redirect pre-match: handle device and address exceptions first. */
- 	const pre_match_control = add_control_pre_match_policy_rules(config.route.rules, 'main-out');
+ 	const control = get_control_matches();
+ 	add_control_pre_match_policy_rules(config.route.rules, control, 'main-out');
 +	if (routing_mode === 'bypass_mainland_china')
 +		add_wy_clash_rules(config.route.rules, true);
  
  	for (let group in domain_groups) {
  		const outbound = domain_group_outbound_tag(group);
-@@ -806,11 +942,19 @@
+@@ -814,11 +950,19 @@
  
  	if (routing_mode === 'bypass_mainland_china') {
  		push_bypass(config.route.rules, tun_match({ rule_set: 'geosite-cn' }));
@@ -193,13 +193,13 @@
  	}
  
  	push(config.route.rules, { action: 'sniff' });
- 	const control = add_control_policy_rules(config.route.rules, 'main-out');
+ 	add_control_policy_rules(config.route.rules, control, 'main-out');
 +	if (routing_mode === 'bypass_mainland_china')
 +		add_wy_clash_rules(config.route.rules, false);
  
  	for (let group in domain_groups) {
  		const outbound = domain_group_outbound_tag(group);
-@@ -838,22 +982,29 @@
+@@ -839,14 +983,20 @@
  			action: 'route',
  			outbound: 'direct-out'
  		});
@@ -221,8 +221,7 @@
  
  	for (let group in domain_groups) {
  		add_inline_domain_rule_set(config.route.rule_set, group, 'suffix');
- 		add_inline_domain_rule_set(config.route.rule_set, group, 'keyword');
- 	}
+@@ -855,6 +1005,7 @@
  
  	if (routing_mode === 'bypass_mainland_china') {
  		add_mainland_rule_sets(config.route.rule_set);
