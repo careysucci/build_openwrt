@@ -95,34 +95,36 @@ def add_backend(root):
 	text = rpc_path.read_text()
 	missing = [name for name in RPC_METHODS if f"\t{name}:" not in text]
 
-	if not missing:
-		return
+	if missing:
+		marker = "\n};\n\nreturn { luci: methods };\n"
+		head, separator, tail = text.rpartition(marker)
+		if not separator:
+			raise RuntimeError(f"cannot locate RPC method list in {rpc_path}")
 
-	marker = "\n};\n\nreturn { luci: methods };\n"
-	head, separator, tail = text.rpartition(marker)
-	if not separator:
-		raise RuntimeError(f"cannot locate RPC method list in {rpc_path}")
+		head = head.rstrip() + ",\n\n" + ",\n\n".join(RPC_METHODS[name] for name in missing)
+		rpc_path.write_text(head + separator + tail)
 
-	head = head.rstrip() + ",\n\n" + ",\n\n".join(RPC_METHODS[name] for name in missing)
-	rpc_path.write_text(head + separator + tail)
-
+	# Lean already ships both RPC methods but its status ACL lacks getTempInfo,
+	# so the ACL must be completed independently of the RPC insertion above.
 	acl_path = root / ACL_FILE
 	acl = acl_path.read_text()
 
 	def add_acl_methods(match):
 		methods = match.group(1).strip()
-		for name in missing:
+		changed = False
+		for name in RPC_METHODS:
 			if f'"{name}"' not in methods:
 				methods += f', "{name}"'
-		return f'"luci": [ {methods} ]'
+				changed = True
+		return f'"luci": [ {methods} ]' if changed else match.group(0)
 
 	acl, count = re.subn(r'"luci": \[([^\]]*)\]', add_acl_methods, acl, count=1)
 	if count != 1:
 		raise RuntimeError(f"cannot locate status ACL in {acl_path}")
 	acl_path.write_text(acl)
 
-	if "getTempInfo" in missing:
-		tempinfo_path = root / TEMPINFO_FILE
+	tempinfo_path = root / TEMPINFO_FILE
+	if not tempinfo_path.exists():
 		tempinfo_path.parent.mkdir(parents=True, exist_ok=True)
 		tempinfo_path.write_text(TEMPINFO)
 		tempinfo_path.chmod(0o755)
@@ -167,8 +169,30 @@ var callTempInfo = rpc.declare({
 
 	text = replace_once(text, "\t\tvar fields = [\n", METRICS + "\t\tvar fields = [\n", view_path)
 
-	if "_('CPU usage (%)')" in text:
-		text = replace_once(text, "\t\t\t_('CPU usage (%)'),    cpuusage.cpuusage\n", "\t\t\t_('Usage / Temp'), E('div', {\n\t\t\t\t'style': 'display: flex; flex-wrap: wrap; gap: 0.25em 1em;'\n\t\t\t}, metrics)\n", view_path)
+	metrics_row = ("\t\t\t_('Usage / Temp'), E('div', {\n"
+	               "\t\t\t\t'style': 'display: flex; flex-wrap: wrap; gap: 0.25em 1em;'\n"
+	               "\t\t\t}, metrics)\n")
+	lede_row = "\t\t\t_('CPU usage (%)'),    cpuUsageText\n"
+
+	if lede_row in text:
+		# Lean's LuCI already declares callCPUUsage and places cpuusage at
+		# data[4], uci.load('system') at data[7]; only tempinfo is missing.
+		if "method: 'getTempInfo'" not in text:
+			declaration = '''var callCPUUsage = rpc.declare({
+	object: 'luci',
+	method: 'getCPUUsage'
+});'''
+			text = replace_once(text, declaration, declaration + '''
+
+var callTempInfo = rpc.declare({
+	object: 'luci',
+	method: 'getTempInfo'
+});''', view_path)
+			text = replace_once(text, "\t\t\tuci.load('system')\n", "\t\t\tuci.load('system'),\n\t\t\tL.resolveDefault(callTempInfo(), {})\n", view_path)
+			text = replace_once(text, "\t\t    unixtime    = data[6];", "\t\t    unixtime    = data[6],\n\t\t    tempinfo    = data[8];", view_path)
+		text = replace_once(text, lede_row, metrics_row, view_path)
+	elif "_('CPU usage (%)')" in text:
+		text = replace_once(text, "\t\t\t_('CPU usage (%)'),    cpuusage.cpuusage\n", metrics_row, view_path)
 		text = replace_once(text, '''
 		if (tempinfo.tempinfo) {
 			fields.splice(6, 0, _('Temperature'));

@@ -5,6 +5,8 @@
 #   M modify  A add  D delete  L symlink (2nd field '-', 3rd = link target)
 #   M/D carry the base sha256 as a precondition: apply-nss-overlay.sh
 #   refuses to run on any tree whose files do not match the pinned base.
+# Exception: the netifd 0001 VLAN-chain patch is LF-normalized relative to the
+# kuncy7 branch (CRLF broke patch application); its content is unchanged.
 D 7d35ee92272868f2146b86e6bd5017436c2743a937102c15462850a36192ab03 - - .github/ISSUE_TEMPLATE/bug-report.yml
 A - 8943918be314546f15b0e278460539c358a6043a963373bca57d835bfe8d7e9b 100644 .github/ISSUE_TEMPLATE/bug.yml
 M e4dbb58972f8e05fb6b2d8a6395609436486d03a4467f62c54dc71963113c36d 080f1772cabf40c990cb867d3451b7e28466584ab778cdd82a8bb6bd2aa1206d 100644 .github/ISSUE_TEMPLATE/config.yml
@@ -315,7 +317,7 @@ A - 73e4b4076abeebee2cbd5df2e56b2868486d81a8db88858b380d846fcdd6451b 100644 pack
 A - cd70bc88a78e6da5386c385353b66778d9fa8dab7ca9b1179c6e5380cbd3c95a 100644 package/kernel/qca8337-nss/src/Makefile
 A - acef1b1686f38cac07b3b68e5287a0f7e27a3749cd3d36b51bb954eddedbdbb9 100644 package/kernel/qca8337-nss/src/qca8337_nss.c
 A - c83297e38dc1039e1d2e33840f30ff36f1177ebb0c05e8610440fc12afab4103 100644 package/kernel/qca8337-nss/tests/init.test.py
-A - 580838f2af391507063bc6cfc64a733486abe8cf8792e890135e5b8d74f97411 100644 package/network/config/netifd/patches/0001-device-skip-VLAN-chain-lookup-for-existing-kernel-interfaces.patch
+A - 13dfe5316c84bffda1d2a7e89c37f6a95cc014f573da1493de88be44b96f99da 100644 package/network/config/netifd/patches/0001-device-skip-VLAN-chain-lookup-for-existing-kernel-interfaces.patch
 M 00e952186aaa31a16a29d4868e9192552f57c42d98fcdd3f1ff0b97e838a0e7d 6fdf83efbad4ab9bec8632995be3f647dee9ee57172ba2ea699db3562a5438ea 100755 package/network/config/wifi-scripts/files-ucode/lib/netifd/wireless/mac80211.sh
 M 02f22e89ae568259b1c935f9f7d1ab785cd20f1688a383388cf7262d682e279a 1171bf31bf926bfcbda82f08d481f80338ebe1270b64df9e98c2cf5b7a9c0293 100644 package/network/config/wifi-scripts/files/usr/share/ucode/wifi/utils.uc
 A - 4e8be9be56ce4b117418089ae946d10a65a239994b82bbaf3ec8eb12fd633df3 100644 package/network/utils/iproute2/patches/400-add-nss-qdisc.patch
