@@ -197,16 +197,31 @@ if [ "$(count_radios)" -ge 1 ]; then
     done
 
     # Interface-level: identical SSID/key on both bands + 802.11r/k/v.
-    # ft_psk_generate_local=1 → no R0KH/R1KH lists needed across APs.
+    # 2.4G uses WPA2-PSK/WPA3-SAE mixed (LuCI "Compatibility Mode"):
+    # WPA2-only IoT clients keep connecting, SAE-capable clients get WPA3.
+    # 5G stays WPA2-PSK. PMF optional (ieee80211w=1) by default on mixed.
     i=0
     while uci -q get "wireless.@wifi-iface[$i]" >/dev/null 2>&1; do
+        dev="$(uci -q get "wireless.@wifi-iface[$i].device")"
+        band="$(uci -q get "wireless.$dev.band")"
         uci set "wireless.@wifi-iface[$i].ssid=WyHouse"
-        uci set "wireless.@wifi-iface[$i].encryption=psk2"
+        if [ "$band" = "2g" ]; then
+            uci set "wireless.@wifi-iface[$i].encryption=sae-mixed"
+        else
+            uci set "wireless.@wifi-iface[$i].encryption=psk2"
+        fi
         uci set "wireless.@wifi-iface[$i].key=wyhouse8888"
         uci set "wireless.@wifi-iface[$i].ieee80211r=1"
         uci set "wireless.@wifi-iface[$i].mobility_domain=8888"
         uci set "wireless.@wifi-iface[$i].ft_over_ds=1"
-        uci set "wireless.@wifi-iface[$i].ft_psk_generate_local=1"
+        # SAE takes the PMK from the handshake, so ft_psk_generate_local
+        # only works on the WPA2-only band; on mixed 2.4G keep 0 and let
+        # hostapd derive the wildcard R0KH/R1KH keys from MD + key.
+        if [ "$band" = "2g" ]; then
+            uci set "wireless.@wifi-iface[$i].ft_psk_generate_local=0"
+        else
+            uci set "wireless.@wifi-iface[$i].ft_psk_generate_local=1"
+        fi
         uci set "wireless.@wifi-iface[$i].ieee80211k=1"
         uci set "wireless.@wifi-iface[$i].ieee80211v=1"
         # Keep weak-signal IoT clients attached (verified on-device)
