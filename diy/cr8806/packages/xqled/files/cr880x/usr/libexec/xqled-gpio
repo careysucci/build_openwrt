@@ -1,0 +1,36 @@
+#!/bin/sh
+
+usage()
+{
+	echo "usage: xqled-gpio <2|3|4|5> <0|1> | xqled-gpio l <interval> <2|3|4|5>"
+}
+
+led_path()
+{
+	case "$1" in
+		2) echo "yellow:status" ;;
+		3) echo "blue:status" ;;
+		4) echo "yellow:wan" ;;
+		5) echo "blue:wan" ;;
+		*) return 1 ;;
+	esac
+}
+
+if [ "$1" = "l" ]; then
+	[ "$#" -eq 3 ] || { usage; exit 255; }
+	label=$(led_path "$3") || { usage; exit 255; }
+	interval=$(($2 * 100))
+	echo timer > "/sys/class/leds/$label/trigger"
+	echo "$interval" > "/sys/class/leds/$label/delay_on"
+	echo "$interval" > "/sys/class/leds/$label/delay_off"
+else
+	[ "$#" -eq 2 ] || { usage; exit 255; }
+	label=$(led_path "$1") || { usage; exit 255; }
+	case "$2" in
+		0) value=1 ;;
+		1) value=0 ;;
+		*) usage; exit 255 ;;
+	esac
+	echo none > "/sys/class/leds/$label/trigger"
+	echo "$value" > "/sys/class/leds/$label/brightness"
+fi

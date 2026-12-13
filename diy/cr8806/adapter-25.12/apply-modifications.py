@@ -69,7 +69,7 @@ define Device/redmi_ax3000
 	# breaks without fw_printenv/fw_setenv. Force-include it so a seed config
 	# with "# CONFIG_PACKAGE_uboot-envtools is not set" cannot silently
 	# disable OTA slot flipping on this device.
-	DEVICE_PACKAGES := ath11k-firmware-ipq5018-qcn6122 ipq-wifi-redmi_ax3000 uboot-envtools
+	DEVICE_PACKAGES := ath11k-firmware-ipq5018-qcn6122 ipq-wifi-redmi_ax3000 uboot-envtools xqled-cr880x
 	# factory.img: same ubinized UBI payload as factory.ubi, .img suffix for
 	# flashing tools that expect it (U-boot TFTP accepts both).
 	IMAGES += factory.img
@@ -98,7 +98,7 @@ define Device/xiaomi_cr881x
 	# Same dual-slot upgrade path as redmi_ax3000 (mi_dualboot.sh +
 	# uboot_env); static BDFs match the DT board_id directly, so no
 	# per-unit board-id override is needed.
-	DEVICE_PACKAGES := ath11k-firmware-ipq5018-qcn6122 ipq-wifi-xiaomi_cr881x uboot-envtools
+	DEVICE_PACKAGES := ath11k-firmware-ipq5018-qcn6122 ipq-wifi-xiaomi_cr881x uboot-envtools xqled-cr881x
 	IMAGES += factory.img
 	IMAGE/factory.img := append-ubi
 endef

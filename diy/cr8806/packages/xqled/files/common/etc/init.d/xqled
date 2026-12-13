@@ -1,0 +1,13 @@
+#!/bin/sh /etc/rc.common
+
+START=97
+STOP=10
+
+start()
+{
+	. /lib/functions.sh
+	config_load xqled-state
+	config_get expected_board main board
+	[ "$(board_name)" = "$expected_board" ] || return 1
+	/usr/sbin/xqled sys_ok
+}

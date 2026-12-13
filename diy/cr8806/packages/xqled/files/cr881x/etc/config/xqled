@@ -1,0 +1,143 @@
+config driver 'driver'
+	option name 'sysfs'
+	option profile 'CR8816'
+
+config action 'sys_blue_on'
+	option led 'blue:status'
+	option options 'trigger brightness'
+	option trigger 'none'
+	option brightness '1'
+
+config action 'sys_blue_off'
+	option led 'blue:status'
+	option options 'trigger brightness'
+	option trigger 'none'
+	option brightness '0'
+
+config action 'sys_blue_flash_fast'
+	option led 'blue:status'
+	option options 'trigger delay_on delay_off'
+	option trigger 'timer'
+	option delay_on '250'
+	option delay_off '250'
+
+config action 'sys_red_on'
+	option led 'red:status'
+	option options 'trigger brightness'
+	option trigger 'none'
+	option brightness '1'
+
+config action 'sys_red_off'
+	option led 'red:status'
+	option options 'trigger brightness'
+	option trigger 'none'
+	option brightness '0'
+
+config action 'sys_red_flash_fast'
+	option led 'red:status'
+	option options 'trigger delay_on delay_off'
+	option trigger 'timer'
+	option delay_on '250'
+	option delay_off '250'
+
+config action 'net_blue_on'
+	option led 'blue:wan'
+	option options 'trigger brightness'
+	option trigger 'none'
+	option brightness '1'
+
+config action 'net_blue_off'
+	option led 'blue:wan'
+	option options 'trigger brightness'
+	option trigger 'none'
+	option brightness '0'
+
+config action 'net_blue_flash_fast'
+	option led 'blue:wan'
+	option options 'trigger delay_on delay_off'
+	option trigger 'timer'
+	option delay_on '250'
+	option delay_off '250'
+
+config action 'net_blue_flash_slow'
+	option led 'blue:wan'
+	option options 'trigger delay_on delay_off'
+	option trigger 'timer'
+	option delay_on '500'
+	option delay_off '500'
+
+config action 'net_red_on'
+	option led 'red:wan'
+	option options 'trigger brightness'
+	option trigger 'none'
+	option brightness '1'
+
+config action 'net_red_off'
+	option led 'red:wan'
+	option options 'trigger brightness'
+	option trigger 'none'
+	option brightness '0'
+
+config action 'net_red_flash_fast'
+	option led 'red:wan'
+	option options 'trigger delay_on delay_off'
+	option trigger 'timer'
+	option delay_on '250'
+	option delay_off '250'
+
+config func 'sys_booting'
+	option action 'sys_blue_off sys_red_on'
+
+config func 'sys_ok'
+	option action 'sys_blue_on sys_red_off'
+
+config func 'sys_off'
+	option action 'sys_blue_off sys_red_off'
+
+config func 'sys_on'
+	option action 'sys_blue_on sys_red_off'
+
+config func 'sys_ota'
+	option action 'sys_blue_off sys_red_flash_fast'
+
+config func 'systest_ongo'
+	option action 'net_blue_flash_fast net_red_off sys_blue_flash_fast sys_red_off'
+
+config func 'systest_fail'
+	option action 'net_blue_off net_red_flash_fast sys_blue_off sys_red_flash_fast'
+
+config func 'led_sys_blue'
+	option action 'sys_blue_on'
+
+config func 'led_sys_red'
+	option action 'sys_red_on'
+
+config func 'meshing'
+	option action 'net_red_off net_blue_flash_fast'
+
+config func 'mesh_discovery'
+	option action 'net_red_off net_blue_flash_slow'
+
+config func 'mesh_finish'
+	option action 'net_red_off net_blue_on'
+
+config func 'link_down'
+	option action 'net_red_off net_blue_off'
+
+config func 'internet_fail'
+	option action 'net_blue_off net_red_on'
+
+config func 'internet_ok'
+	option action 'net_red_off net_blue_on'
+
+config func 'func_off'
+	option action 'net_blue_off net_red_off'
+
+config func 'func_on'
+	option action 'net_red_off net_blue_on'
+
+config func 'led_net_blue'
+	option action 'net_blue_on'
+
+config func 'led_net_red'
+	option action 'net_red_on'

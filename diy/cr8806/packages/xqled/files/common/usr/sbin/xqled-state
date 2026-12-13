@@ -1,0 +1,127 @@
+#!/bin/sh
+
+. /lib/functions.sh
+. /lib/mwan3track/mode.sh
+
+STATE_DIR=/var/run/xqled
+LOCK=/var/run/xqled-state.lock
+
+mkdir -p "$STATE_DIR"
+config_load xqled-state
+config_get expected_board main board
+[ "$(board_name)" = "$expected_board" ] || exit 1
+
+read_value()
+{
+	local value
+	[ -r "$STATE_DIR/$1" ] || return 1
+	read -r value < "$STATE_DIR/$1" || return 1
+	echo "$value"
+}
+
+current_link()
+{
+	local uplink carrier saved
+	uplink=$(mwan3track_active_uplink)
+	if [ -r "/sys/class/net/$uplink/carrier" ]; then
+		read -r carrier < "/sys/class/net/$uplink/carrier"
+		[ "$carrier" = "1" ] && echo "up" || echo "down"
+	else
+		saved=$(read_value link)
+		echo "${saved:-unknown}"
+	fi
+}
+
+save_state()
+{
+	echo "$mode" > "$STATE_DIR/mode"
+	echo "$internet" > "$STATE_DIR/internet"
+	echo "$link" > "$STATE_DIR/link"
+}
+
+apply_state()
+{
+	local state action_name action
+	if [ "$link" = "down" ]; then
+		action_name=link_down
+	elif [ "$initial" = "1" ]; then
+		action_name=initial
+	else
+		case "$internet" in
+			connected) action_name=connected ;;
+			disconnected) action_name=disconnected ;;
+			connecting) action_name=connecting ;;
+			*) return ;;
+		esac
+	fi
+
+	config_get action main "$action_name"
+	[ -n "$action" ] || return 0
+	/usr/sbin/xqled "$action"
+}
+
+mode=$(mwan3track_mode)
+active_interface=$(mwan3track_active_interface)
+active_uplink=$(mwan3track_active_uplink)
+command=$1
+
+[ "$command" = "stop" ] && {
+	exec /usr/sbin/xqled link_down
+}
+
+lock "$LOCK"
+trap 'lock -u "$LOCK"; exit 1' HUP INT TERM
+
+internet=$(read_value internet)
+internet=${internet:-connecting}
+link=$(current_link)
+initial=0
+
+[ "$(read_value mode)" = "$mode" ] || {
+	internet=connecting
+	initial=1
+}
+
+case "$command" in
+	reset)
+		internet=connecting
+		initial=1
+		;;
+	link)
+		[ "$2" = "$active_uplink" ] || { lock -u "$LOCK"; exit 0; }
+		case "$3" in
+			down)
+				link=down
+				;;
+			up)
+				link=up
+				internet=connecting
+				initial=1
+				;;
+			*) lock -u "$LOCK"; exit 2 ;;
+		esac
+		;;
+	track)
+		[ "$3" = "$active_interface" ] || { lock -u "$LOCK"; exit 0; }
+		case "$2" in
+			connected|connecting|disconnected)
+				internet=$2
+				initial=0
+				;;
+			disconnecting)
+				;;
+			*) lock -u "$LOCK"; exit 2 ;;
+		esac
+		;;
+	*)
+		lock -u "$LOCK"
+		exit 2
+		;;
+esac
+
+save_state
+apply_state
+ret=$?
+lock -u "$LOCK"
+trap - HUP INT TERM
+exit "$ret"

@@ -1,0 +1,7 @@
+config presentation 'main'
+	option board 'xiaomi,cr881x'
+	option initial 'link_down'
+	option connected 'internet_ok'
+	option disconnected 'internet_fail'
+	option connecting ''
+	option link_down 'link_down'

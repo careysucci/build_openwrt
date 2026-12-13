@@ -1,0 +1,7 @@
+config presentation 'main'
+	option board 'redmi,ax3000'
+	option initial 'link_conning'
+	option connected 'link_conned'
+	option disconnected 'link_connfail'
+	option connecting 'link_conning'
+	option link_down 'link_down'

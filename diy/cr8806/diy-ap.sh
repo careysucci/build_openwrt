@@ -78,6 +78,13 @@ if [ -f "$TARGET_DIR/package/base-files/files/usr/lib/os-release" ]; then
     sed -i "s/%C/git-${RELEASE_COMMIT}/g" "$TARGET_DIR/package/base-files/files/usr/lib/os-release" || true
 fi
 
+# ===== Install native tracker and board-specific xqled packages =====
+for pkg in mwan3track-lite xqled; do
+    mkdir -p "$TARGET_DIR/package/$pkg"
+    cp -a "diy/cr8806/packages/$pkg/." "$TARGET_DIR/package/$pkg/"
+done
+echo "[DIY-AP] mwan3track-lite and CR881x/CR880x xqled packages installed"
+
 # ===== Install first-boot AP provisioning =====
 mkdir -p "$TARGET_DIR/package/base-files/files/etc/uci-defaults"
 if [ -f "diy/cr8806/99-ap-bridge" ]; then

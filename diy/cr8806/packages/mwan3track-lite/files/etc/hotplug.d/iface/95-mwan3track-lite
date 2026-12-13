@@ -1,0 +1,10 @@
+#!/bin/sh
+
+case "$ACTION" in
+	connected|connecting|disconnecting|disconnected)
+		. /lib/mwan3track/mode.sh
+		[ "$INTERFACE" = "$(mwan3track_active_interface)" ] || exit 0
+		[ -x /usr/sbin/xqled-state ] || exit 0
+		/usr/sbin/xqled-state track "$ACTION" "$INTERFACE"
+		;;
+esac

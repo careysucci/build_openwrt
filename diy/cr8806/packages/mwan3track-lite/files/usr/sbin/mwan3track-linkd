@@ -1,0 +1,21 @@
+#!/bin/sh
+
+while true; do
+	ubus listen network.device 2>/dev/null |
+	while IFS= read -r event; do
+		name=$(jsonfilter -s "$event" -e '@.link_up.name' 2>/dev/null)
+		if [ -n "$name" ]; then
+			action=up
+		else
+			name=$(jsonfilter -s "$event" -e '@.link_down.name' 2>/dev/null)
+			action=down
+		fi
+
+		case "$name" in
+			lan3|wan)
+				[ -x /usr/sbin/xqled-state ] && /usr/sbin/xqled-state link "$name" "$action"
+				;;
+		esac
+	done
+	sleep 1
+done
