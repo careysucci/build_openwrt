@@ -21,15 +21,17 @@ read_value()
 
 current_link()
 {
-	local uplink carrier saved
-	uplink=$(mwan3track_active_uplink)
-	if [ -r "/sys/class/net/$uplink/carrier" ]; then
-		read -r carrier < "/sys/class/net/$uplink/carrier"
-		[ "$carrier" = "1" ] && echo "up" || echo "down"
-	else
-		saved=$(read_value link)
-		echo "${saved:-unknown}"
-	fi
+	local uplink carrier saved readable=""
+	for uplink in $active_uplinks; do
+		[ -r "/sys/class/net/$uplink/carrier" ] || continue
+		read -r carrier < "/sys/class/net/$uplink/carrier" || continue
+		readable=1
+		[ "$carrier" = "1" ] && { echo "up"; return; }
+	done
+	# Link is down only when EVERY candidate port has lost carrier.
+	[ -n "$readable" ] && { echo "down"; return; }
+	saved=$(read_value link)
+	echo "${saved:-unknown}"
 }
 
 save_state()
@@ -62,7 +64,7 @@ apply_state()
 
 mode=$(mwan3track_mode)
 active_interface=$(mwan3track_active_interface)
-active_uplink=$(mwan3track_active_uplink)
+active_uplinks=$(mwan3track_active_uplinks)
 command=$1
 
 [ "$command" = "stop" ] && {
@@ -88,15 +90,23 @@ case "$command" in
 		initial=1
 		;;
 	link)
-		[ "$2" = "$active_uplink" ] || { lock -u "$LOCK"; exit 0; }
+		case " $active_uplinks " in
+			*" $2 "*) ;;
+			*) lock -u "$LOCK"; exit 0 ;;
+		esac
 		case "$3" in
 			down)
-				link=down
+				link=$(current_link)
 				;;
 			up)
+				# Re-probe connectivity only when the whole uplink was
+				# down before; a client port coming up while another
+				# port still serves the uplink must not flap the LED.
+				[ "$(read_value link)" = "down" ] && {
+					internet=connecting
+					initial=1
+				}
 				link=up
-				internet=connecting
-				initial=1
 				;;
 			*) lock -u "$LOCK"; exit 2 ;;
 		esac

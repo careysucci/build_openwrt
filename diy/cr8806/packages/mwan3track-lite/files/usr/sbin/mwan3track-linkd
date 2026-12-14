@@ -12,7 +12,7 @@ while true; do
 		fi
 
 		case "$name" in
-			lan3|wan)
+			lan1|lan2|lan3|wan)
 				[ -x /usr/sbin/xqled-state ] && /usr/sbin/xqled-state link "$name" "$action"
 				;;
 		esac
