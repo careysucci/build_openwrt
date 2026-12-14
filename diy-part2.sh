@@ -40,7 +40,7 @@ import_sparse_package() {
     rm -rf "$temp_dir"
 }
 
-if [ "$TARGET_DIR" = "official" ]; then
+if [ "$TARGET_DIR" = "official" ] || [ "$TARGET_DIR" = "importalwrt" ]; then
     echo "[DIY-P2] Adding matching dae backend and LuCI app..."
     DAE_FEED_BRANCH="${REPO_BRANCH:-openwrt-25.12}"
     import_sparse_package "https://github.com/immortalwrt/packages.git" "$DAE_FEED_BRANCH" \
@@ -59,7 +59,7 @@ fi
 DAE_PKG_DIR="$TARGET_DIR/feeds/packages/net/dae"
 DAE_MAKEFILE="$DAE_PKG_DIR/Makefile"
 DAE_CONFIG_SRC="${GITHUB_WORKSPACE:-$PWD}/dae-config.dae"
-if [ ! -f "$DAE_MAKEFILE" ] && [ "$TARGET_DIR" != "official" ]; then
+if [ ! -f "$DAE_MAKEFILE" ] && [ "$TARGET_DIR" != "official" ] && [ "$TARGET_DIR" != "importalwrt" ]; then
     echo "[DIY-P2] dae package not present, skipping dae configuration"
 else
 echo "[DIY-P2] Installing the default dae configuration..."
@@ -136,7 +136,7 @@ fi
 # official 25.12 has no high-level KERNEL_BPF_STREAM_PARSER symbol. Add the
 # actual Linux option to the selected x86 target config instead of writing an
 # invalid CONFIG_KERNEL_* key that make defconfig would silently discard.
-if [ "$TARGET_DIR" = "official" ]; then
+if [ "$TARGET_DIR" = "official" ] || [ "$TARGET_DIR" = "importalwrt" ]; then
     DAE_KERNEL_CONFIG="$TARGET_DIR/target/linux/x86/config-${DAE_KERNEL_PATCHVER}"
     if [ ! -f "$DAE_KERNEL_CONFIG" ]; then
         echo "[ERROR] Cannot locate the official x86 kernel config for dae"
@@ -154,7 +154,7 @@ fi  # end of the dae package-presence gate
 
 # ===== Clean duplicate packages from small feed =====
 echo "[DIY-P2] Cleaning duplicate packages from small feed..."
-if [ "$TARGET_DIR" = "official" ]; then
+if [ "$TARGET_DIR" = "official" ] || [ "$TARGET_DIR" = "importalwrt" ]; then
     # Use the imported packages/dae; small/dae requires a patch absent from that feed.
     rm -rf "$TARGET_DIR"/feeds/small/dae 2>/dev/null || true
     rm -rf "$TARGET_DIR"/package/feeds/small/dae 2>/dev/null || true
@@ -402,8 +402,8 @@ case "$TARGET_DIR" in
         sed -i "s/\${2:-Git}/${SHORT_COMMIT}/g" "$TARGET_DIR/package/feeds/luci/luci-lua-runtime/src/mkversion.sh" || true
     fi
     ;;
-  "official")
-    echo "[DIY-P2] Official OpenWrt build detected - updating mkversion for official..."
+  "official"|"importalwrt")
+    echo "[DIY-P2] Official OpenWrt base detected - updating mkversion..."
     if [ -f "$TARGET_DIR/feeds/luci/feeds/luci/luci-lua-runtime/src/mkversion.sh" ]; then
         sed -i "s/\${2:-Git}/${SHORT_COMMIT}/g" "$TARGET_DIR/feeds/luci/feeds/luci/luci-lua-runtime/src/mkversion.sh" || true
     elif [ -f "$TARGET_DIR/feeds/base/feeds/luci/luci-lua-runtime/src/mkversion.sh" ]; then

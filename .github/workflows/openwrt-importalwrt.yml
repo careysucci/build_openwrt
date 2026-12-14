@@ -1,0 +1,296 @@
+name: ImportalWrt Official Base Builder
+
+on:
+  repository_dispatch:
+  workflow_dispatch:
+    inputs:
+      ssh_enabled:
+        description: 'ssh'
+        type: boolean
+        required: false
+        default: false
+      clear_actions_cache:
+        description: 'clear actions cache'
+        type: boolean
+        required: false
+        default: false
+      golang_verson:
+        description: 'golang version'
+        type: choice
+        required: true
+        default: '1.26'
+        options:
+          - '1.26'
+          - '1.25'
+          - '1.24'
+      branch:
+        description: 'official OpenWrt branch'
+        type: choice
+        required: true
+        default: openwrt-25.12
+        options:
+          - openwrt-25.12
+          - openwrt-24.10
+      banner:
+        description: 'banner style (static text / dynamic script)'
+        type: choice
+        required: false
+        default: banner-wyhousewrt
+        options:
+          - banner
+          - banner-wyhousewrt
+
+env:
+  REPO_URL: https://github.com/openwrt/openwrt.git
+  REPO_BRANCH: ${{ inputs.branch || 'openwrt-25.12' }}
+  FEEDS_CONF: feeds.conf.default
+  CONFIG_FILE: diy/x86/importalwrt_auto.config
+  CONFIG_FIREWALL_FILE: diy/config/99-custom-firewall
+  DIY_P1_SH: diy-part1.sh
+  DIY_P2_SH: diy-part2.sh
+  UPLOAD_FIRMWARE: true
+  UPLOAD_RELEASE: true
+  BANNER_FILE: ${{ inputs.banner || 'banner-wyhousewrt' }}
+  AUTHORED_BY: Wy.House
+  IMG_PREFIX: ImportalWrt
+  TARGET_MATRIX: importalwrt
+  RELEASE_NAME: ImportalWrt
+  TZ: Asia/Shanghai
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Clear Actions cache
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.clear_actions_cache }}
+        uses: AutoModality/action-clean@v1.1.0
+
+      - name: Free disk space before checkout
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.clear_actions_cache }}
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          swap-storage: true
+
+      - name: Checkout
+        uses: actions/checkout@v4.2.2
+
+      - name: Initialize build environment
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo rm -rf /etc/apt/sources.list.d/* /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force
+          sudo -E apt-get -qq update
+          sudo -E apt-get -qq install build-essential clang flex bison g++ gawk \
+            gcc-multilib g++-multilib gettext git libncurses5-dev libssl-dev \
+            python3-setuptools rsync swig unzip zlib1g-dev file wget \
+            llvm python3-pyelftools libpython3-dev aria2 jq qemu-utils ccache rename \
+            libelf-dev device-tree-compiler libgmp3-dev libmpc-dev libfuse-dev dwarves
+          sudo -E apt-get -qq autoremove --purge
+          sudo -E apt-get -qq clean
+          sudo timedatectl set-timezone "$TZ"
+          sudo mkdir -p /workdir
+          sudo chown $USER:$GROUPS /workdir
+
+      - name: Get current date
+        id: date
+        run: |
+          echo "DATE1=$(date +'%Y.%m.%d-%H%M')" >> "$GITHUB_ENV"
+          echo "DATE2=$(date +'%m/%d %Y')" >> "$GITHUB_ENV"
+          echo "DATE3=$(date +'%m.%d')" >> "$GITHUB_ENV"
+          echo "DATE4=$(date +'%Y.%m.%d')" >> "$GITHUB_ENV"
+
+      - name: Clone official OpenWrt source
+        working-directory: /workdir
+        run: |
+          df -hT "$PWD"
+          git clone "$REPO_URL" -b "$REPO_BRANCH" "$TARGET_MATRIX"
+          ln -sf "/workdir/$TARGET_MATRIX" "$GITHUB_WORKSPACE/$TARGET_MATRIX"
+
+      - name: Relocate large build directories
+        run: |
+          sudo mkdir -p -m 777 "/mnt/$TARGET_MATRIX/dl" "/mnt/$TARGET_MATRIX/bin" "/mnt/$TARGET_MATRIX/staging_dir"
+          ln -sf "/mnt/$TARGET_MATRIX/dl" "$TARGET_MATRIX/dl"
+          ln -sf "/mnt/$TARGET_MATRIX/bin" "$TARGET_MATRIX/bin"
+          ln -sf "/mnt/$TARGET_MATRIX/staging_dir" "$TARGET_MATRIX/staging_dir"
+
+      - name: Load custom feeds
+        run: |
+          chmod +x "./$DIY_P1_SH"
+          "./$DIY_P1_SH"
+
+      - name: Update feeds
+        run: |
+          cd "$TARGET_MATRIX"
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          ./scripts/feeds uninstall sing-box luci-app-homeproxy
+          ./scripts/feeds install -f -p small sing-box luci-app-homeproxy
+          rm -rf feeds/packages/lang/golang
+          git clone https://github.com/kenzok8/golang -b "${{ inputs.golang_verson || '1.26' }}" feeds/packages/lang/golang
+          rm -rf feeds/packages/utils/v2dat
+          rm -rf feeds/packages/net/{alist,adguardhome,brook,gost,mosdns,redsocks*,smartdns,trojan*,v2ray*,xray*}
+
+      - name: Apply DIY configuration and make defconfig
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          [ -e files ] && mv files "$TARGET_MATRIX/files"
+          chmod +x "./$DIY_P2_SH"
+          "./$DIY_P2_SH"
+          cd "$TARGET_MATRIX"
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          ./scripts/feeds uninstall sing-box luci-app-homeproxy
+          ./scripts/feeds install -f -p small sing-box luci-app-homeproxy
+          ./scripts/feeds install -f -p packages dae
+          ./scripts/feeds install -f -p luci luci-app-dae
+          cp -f "$GITHUB_WORKSPACE/$CONFIG_FILE" .config
+          make defconfig
+
+      - name: Fix firewall4 configuration for Linux 6.12+
+        run: |
+          chmod +x "$GITHUB_WORKSPACE/fix-kmod-nf-ipt-linux612.sh"
+          "$GITHUB_WORKSPACE/fix-kmod-nf-ipt-linux612.sh"
+          cd "$TARGET_MATRIX"
+          make defconfig
+
+      - name: Verify final configuration
+        run: |
+          cd "$TARGET_MATRIX"
+          for symbol in \
+            CONFIG_DEVEL=y \
+            CONFIG_BPF_TOOLCHAIN_HOST=y \
+            CONFIG_USE_LLVM_HOST=y \
+            CONFIG_PACKAGE_luci-app-openclash=y \
+            CONFIG_PACKAGE_luci-app-homeproxy=y \
+            CONFIG_PACKAGE_luci-app-nikki=y \
+            CONFIG_PACKAGE_luci-app-dae=y \
+            CONFIG_PACKAGE_dae=y \
+            CONFIG_PACKAGE_luci-theme-argon=y \
+            CONFIG_PACKAGE_luci-app-argon-config=y \
+            CONFIG_PACKAGE_luci-app-netspeedtest=y \
+            CONFIG_PACKAGE_luci-app-diskman=y \
+            CONFIG_PACKAGE_luci-app-nlbwmon=y \
+            CONFIG_PACKAGE_luci-app-minidlna=y \
+            CONFIG_PACKAGE_iperf3=y \
+            CONFIG_PACKAGE_netperf=y \
+            CONFIG_PACKAGE_htop=y \
+            CONFIG_PACKAGE_nano-full=y
+          do
+            if ! grep -Fxq "$symbol" .config; then
+              echo "[ERROR] Missing $symbol after final make defconfig"
+              exit 1
+            fi
+          done
+          test -x package/base-files/files/sbin/tempinfo
+          grep -Fq 'coretemp k10temp' package/base-files/files/sbin/tempinfo
+          grep -Fq "method: 'getCPUUsage'" feeds/luci/modules/luci-base/root/usr/share/rpcd/ucode/luci
+          grep -Fq "method: 'getTempInfo'" feeds/luci/modules/luci-base/root/usr/share/rpcd/ucode/luci
+          grep -Fq '"getCPUUsage"' feeds/luci/modules/luci-mod-status/root/usr/share/rpcd/acl.d/luci-mod-status.json
+          grep -Fq '"getTempInfo"' feeds/luci/modules/luci-mod-status/root/usr/share/rpcd/acl.d/luci-mod-status.json
+          grep -Fq "_('Usage / Temp')" feeds/luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/10_system.js
+          grep -Fq 'poll.add(' feeds/luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/index.js
+
+      - name: Enable SSH debug
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.ssh_enabled }}
+        uses: mxschmitt/action-tmate@v3
+        timeout-minutes: 15
+        with:
+          limit-access-to-actor: true
+
+      - name: Download package sources
+        id: package
+        run: |
+          cd "$TARGET_MATRIX"
+          make download -j$(($(nproc)+1))
+          find dl -maxdepth 1 -type f -size -1024c -exec ls -l {} \;
+          find dl -maxdepth 1 -type f -size -1024c -exec rm -f {} \;
+          make download -j$(($(nproc)+1))
+
+      - name: Install first-boot firewall configuration
+        run: |
+          cd "$TARGET_MATRIX"
+          mkdir -p files/etc/config files/etc/uci-defaults
+          if [ -f "$GITHUB_WORKSPACE/$CONFIG_FIREWALL_FILE" ]; then
+            sed 's/\r$//' "$GITHUB_WORKSPACE/$CONFIG_FIREWALL_FILE" > files/etc/uci-defaults/99-custom-firewall
+          else
+            echo "[ERROR] Firewall config file not found: $CONFIG_FIREWALL_FILE"
+            exit 1
+          fi
+
+      - name: Check disk usage
+        run: |
+          df -h
+          mkdir -p /home/runner/tmpdir
+          echo "TMPDIR=/home/runner/tmpdir" >> "$GITHUB_ENV"
+
+      - name: Compile firmware
+        id: compile
+        run: |
+          cd "$TARGET_MATRIX"
+          make -j$(nproc) || make -j1 V=s
+          echo "status=success" >> "$GITHUB_OUTPUT"
+          grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME
+          [ -s DEVICE_NAME ] && echo "DEVICE_NAME=_$(cat DEVICE_NAME)" >> "$GITHUB_ENV"
+          echo "FILE_DATE=_$(date +'%Y%m%d%H%M')" >> "$GITHUB_ENV"
+
+      - name: Enable SSH debug after failure
+        if: ${{ failure() }}
+        uses: mxschmitt/action-tmate@v3
+        timeout-minutes: 15
+        with:
+          limit-access-to-actor: true
+
+      - name: Check final disk usage
+        if: ${{ !cancelled() }}
+        run: df -hT
+
+      - name: Organize firmware files
+        id: organize
+        if: ${{ success() && env.UPLOAD_FIRMWARE == 'true' }}
+        run: |
+          cd "$TARGET_MATRIX"/bin/targets/*/*
+          rm -rf packages
+          rm -f config.buildinfo feeds.buildinfo profiles.json version.buildinfo
+          echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
+          echo "status=success" >> "$GITHUB_OUTPUT"
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        if: ${{ success() && steps.organize.outputs.status == 'success' }}
+        with:
+          name: ${{ env.IMG_PREFIX }}_firmware${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
+          path: ${{ env.FIRMWARE }}
+
+      - name: Generate release metadata
+        id: tag
+        if: ${{ success() && env.UPLOAD_RELEASE == 'true' }}
+        run: |
+          echo "release_tag=$(date +'%Y.%m.%d-%H%M')" >> "$GITHUB_OUTPUT"
+          {
+            echo "ImportalWrt official OpenWrt base build"
+            echo "Source: $REPO_URL ($REPO_BRANCH)"
+            echo "Target: $RELEASE_NAME"
+            echo "Date: $(date)"
+            echo "Package selection mirrors diy/x86/official_auto.config"
+          } > release.txt
+          echo "status=success" >> "$GITHUB_OUTPUT"
+
+      - name: Upload firmware to release
+        uses: softprops/action-gh-release@v2
+        if: ${{ success() && steps.tag.outputs.status == 'success' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ steps.tag.outputs.release_tag }}
+          body_path: release.txt
+          files: ${{ env.FIRMWARE }}/*

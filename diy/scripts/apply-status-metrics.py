@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import os
 import re
 import sys
 from pathlib import Path
@@ -10,7 +11,22 @@ TEMPINFO_FILE = "package/base-files/files/sbin/tempinfo"
 
 TEMPINFO = r'''#!/bin/sh
 
-cpu_temp="$(awk '{printf("%.1f°C", $0 / 1000)}' /sys/class/thermal/thermal_zone0/temp 2>/dev/null)"
+cpu_temp=""
+for chip in coretemp k10temp; do
+	for input in /sys/class/hwmon/hwmon*/temp1_input; do
+		[ -r "$input" ] || continue
+		hwmon="${input%/*}"
+		name=""
+		[ ! -r "$hwmon/name" ] || read -r name < "$hwmon/name"
+		[ "$name" = "$chip" ] || continue
+		cpu_temp="$(awk '{printf("%.1f°C", $0 / 1000)}' "$input" 2>/dev/null)"
+		[ -z "$cpu_temp" ] || break 2
+	done
+done
+
+if [ -z "$cpu_temp" ]; then
+	cpu_temp="$(awk '{printf("%.1f°C", $0 / 1000)}' /sys/class/thermal/thermal_zone0/temp 2>/dev/null)"
+fi
 wifi_temp=""
 
 for input in /sys/class/ieee80211/phy*/hwmon*/temp1_input /sys/class/ieee80211/phy*/device/hwmon/hwmon*/temp1_input; do
@@ -90,6 +106,41 @@ def replace_once(text, old, new, path):
 	return text.replace(old, new, 1)
 
 
+def tempinfo_provided(root):
+	# Lean's and ImmortalWrt's autocore installs /sbin/tempinfo for
+	# ipq*/mediatek/filogic/qualcommax (and loongarch64) targets only;
+	# installing our own copy there makes apk fail with "trying to overwrite
+	# sbin/tempinfo owned by autocore". x86 autocore ships no tempinfo.
+	provides = any(
+		re.search(r"tempinfo.*\$\(1\)/sbin|\$\(1\)/sbin/tempinfo",
+		          mk.read_text(errors="ignore"))
+		for mk in root.glob("package/**/Makefile")
+	)
+	if not provides:
+		return False
+
+	paths = [root / ".config"]
+	config_file = os.environ.get("CONFIG_FILE")
+	if config_file:
+		paths.append(Path(config_file))
+
+	board = subtarget = ""
+	for path in paths:
+		if not path.is_file():
+			continue
+		for line in path.read_text(errors="ignore").splitlines():
+			if line.startswith('CONFIG_TARGET_BOARD='):
+				board = line.split('=', 1)[1].strip().strip('"')
+			elif line.startswith('CONFIG_TARGET_SUBTARGET='):
+				subtarget = line.split('=', 1)[1].strip().strip('"')
+		if board:
+			break
+
+	target = f"{board}/{subtarget}"
+	return (board == "loongarch64" or "filogic" in target
+	        or target.startswith(("ipq", "mediatek", "qualcommax")))
+
+
 def add_backend(root):
 	rpc_path = root / RPC_FILE
 	text = rpc_path.read_text()
@@ -124,7 +175,7 @@ def add_backend(root):
 	acl_path.write_text(acl)
 
 	tempinfo_path = root / TEMPINFO_FILE
-	if not tempinfo_path.exists():
+	if not tempinfo_path.exists() and not tempinfo_provided(root):
 		tempinfo_path.parent.mkdir(parents=True, exist_ok=True)
 		tempinfo_path.write_text(TEMPINFO)
 		tempinfo_path.chmod(0o755)

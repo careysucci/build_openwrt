@@ -73,7 +73,7 @@ fi
 echo "[DIY-P1] Cleaning helloworld feed source..."
 sed -i "/helloworld/d" "feeds.conf.default" 2>/dev/null || true
 
-# ===== Add feed sources (universal for both) =====
+# ===== Add feed sources (universal for all targets) =====
 echo "[DIY-P1] Adding custom feed sources..."
 {
   echo "src-git kenzo https://github.com/kenzok8/openwrt-packages"
