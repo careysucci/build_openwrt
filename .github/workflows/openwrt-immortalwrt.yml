@@ -1,4 +1,4 @@
-name: ImportalWrt Official Base Builder
+name: ImmortalWrt Official Base Builder
 
 on:
   repository_dispatch:
@@ -24,7 +24,7 @@ on:
           - '1.25'
           - '1.24'
       branch:
-        description: 'official OpenWrt branch'
+        description: 'ImmortalWrt branch'
         type: choice
         required: true
         default: openwrt-25.12
@@ -41,10 +41,10 @@ on:
           - banner-wyhousewrt
 
 env:
-  REPO_URL: https://github.com/openwrt/openwrt.git
+  REPO_URL: https://github.com/immortalwrt/immortalwrt.git
   REPO_BRANCH: ${{ inputs.branch || 'openwrt-25.12' }}
   FEEDS_CONF: feeds.conf.default
-  CONFIG_FILE: diy/x86/importalwrt_auto.config
+  CONFIG_FILE: diy/x86/immortalwrt_auto.config
   CONFIG_FIREWALL_FILE: diy/config/99-custom-firewall
   DIY_P1_SH: diy-part1.sh
   DIY_P2_SH: diy-part2.sh
@@ -52,9 +52,9 @@ env:
   UPLOAD_RELEASE: true
   BANNER_FILE: ${{ inputs.banner || 'banner-wyhousewrt' }}
   AUTHORED_BY: Wy.House
-  IMG_PREFIX: ImportalWrt
-  TARGET_MATRIX: importalwrt
-  RELEASE_NAME: ImportalWrt
+  IMG_PREFIX: ImmortalWrt
+  TARGET_MATRIX: immortalwrt
+  RELEASE_NAME: ImmortalWrt
   TZ: Asia/Shanghai
 
 jobs:
@@ -108,7 +108,7 @@ jobs:
           echo "DATE3=$(date +'%m.%d')" >> "$GITHUB_ENV"
           echo "DATE4=$(date +'%Y.%m.%d')" >> "$GITHUB_ENV"
 
-      - name: Clone official OpenWrt source
+      - name: Clone ImmortalWrt source
         working-directory: /workdir
         run: |
           df -hT "$PWD"
@@ -134,8 +134,6 @@ jobs:
           ./scripts/feeds install -a
           ./scripts/feeds uninstall sing-box luci-app-homeproxy
           ./scripts/feeds install -f -p small sing-box luci-app-homeproxy
-          rm -rf feeds/packages/lang/golang
-          git clone https://github.com/kenzok8/golang -b "${{ inputs.golang_verson || '1.26' }}" feeds/packages/lang/golang
           rm -rf feeds/packages/utils/v2dat
           rm -rf feeds/packages/net/{alist,adguardhome,brook,gost,mosdns,redsocks*,smartdns,trojan*,v2ray*,xray*}
 
@@ -148,6 +146,8 @@ jobs:
           "./$DIY_P2_SH"
           cd "$TARGET_MATRIX"
           ./scripts/feeds update -a
+          rm -rf feeds/packages/lang/golang
+          git clone https://github.com/kenzok8/golang -b "${{ inputs.golang_verson || '1.26' }}" feeds/packages/lang/golang
           ./scripts/feeds install -a
           ./scripts/feeds uninstall sing-box luci-app-homeproxy
           ./scripts/feeds install -f -p small sing-box luci-app-homeproxy
@@ -193,8 +193,10 @@ jobs:
           done
           test -x package/base-files/files/sbin/tempinfo
           grep -Fq 'coretemp k10temp' package/base-files/files/sbin/tempinfo
-          grep -Fq "method: 'getCPUUsage'" feeds/luci/modules/luci-base/root/usr/share/rpcd/ucode/luci
-          grep -Fq "method: 'getTempInfo'" feeds/luci/modules/luci-base/root/usr/share/rpcd/ucode/luci
+          grep -Fq "getCPUUsage: {" feeds/luci/modules/luci-base/root/usr/share/rpcd/ucode/luci
+          grep -Fq "getTempInfo: {" feeds/luci/modules/luci-base/root/usr/share/rpcd/ucode/luci
+          grep -Fq "method: 'getCPUUsage'" feeds/luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/10_system.js
+          grep -Fq "method: 'getTempInfo'" feeds/luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/10_system.js
           grep -Fq '"getCPUUsage"' feeds/luci/modules/luci-mod-status/root/usr/share/rpcd/acl.d/luci-mod-status.json
           grep -Fq '"getTempInfo"' feeds/luci/modules/luci-mod-status/root/usr/share/rpcd/acl.d/luci-mod-status.json
           grep -Fq "_('Usage / Temp')" feeds/luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/10_system.js
@@ -277,11 +279,11 @@ jobs:
         run: |
           echo "release_tag=$(date +'%Y.%m.%d-%H%M')" >> "$GITHUB_OUTPUT"
           {
-            echo "ImportalWrt official OpenWrt base build"
+            echo "ImmortalWrt official base build"
             echo "Source: $REPO_URL ($REPO_BRANCH)"
             echo "Target: $RELEASE_NAME"
             echo "Date: $(date)"
-            echo "Package selection mirrors diy/x86/official_auto.config"
+            echo "Package selection: diy/x86/immortalwrt_auto.config"
           } > release.txt
           echo "status=success" >> "$GITHUB_OUTPUT"
 

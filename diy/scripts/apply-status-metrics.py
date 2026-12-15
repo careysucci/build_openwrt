@@ -133,6 +133,10 @@ def tempinfo_provided(root):
 				board = line.split('=', 1)[1].strip().strip('"')
 			elif line.startswith('CONFIG_TARGET_SUBTARGET='):
 				subtarget = line.split('=', 1)[1].strip().strip('"')
+			elif not board:
+				match = re.fullmatch(r"CONFIG_TARGET_([a-z0-9]+)=y", line)
+				if match:
+					board = match.group(1)
 		if board:
 			break
 
