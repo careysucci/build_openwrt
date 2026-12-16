@@ -1,15 +1,16 @@
 --- a/root/etc/homeproxy/scripts/generate_client.uc
 +++ b/root/etc/homeproxy/scripts/generate_client.uc
-@@ -915,8 +915,6 @@
+@@ -881,9 +881,6 @@
  	/* Native auto_redirect pre-match: handle device and address exceptions first. */
  	const control = get_control_matches();
  	add_control_pre_match_policy_rules(config.route.rules, control, 'main-out');
 -	if (routing_mode === 'bypass_mainland_china')
 -		add_wy_clash_rules(config.route.rules, true);
- 
+-
  	for (let group in domain_groups) {
- 		const outbound = domain_group_outbound_tag(group);
-@@ -933,6 +931,10 @@
+ 		for (let set in group.sets) {
+ 			push(config.route.rule_set, set);
+@@ -895,6 +892,10 @@
  		}
  	}
  
@@ -20,18 +21,16 @@
  	if (tailscale_enabled) {
  		const direct_match = { inbound: tailscale_tag };
  		if (tailscale_advertise_exit_node) {
-@@ -961,8 +963,6 @@
+@@ -923,13 +924,14 @@
  
  	push(config.route.rules, { action: 'sniff' });
  	add_control_policy_rules(config.route.rules, control, 'main-out');
 -	if (routing_mode === 'bypass_mainland_china')
 -		add_wy_clash_rules(config.route.rules, false);
- 
- 	for (let group in domain_groups) {
- 		const outbound = domain_group_outbound_tag(group);
-@@ -973,6 +973,10 @@
- 		}
- 	}
+-
+ 	for (let group in domain_groups)
+ 		for (let set in group.sets)
+ 			push_route(config.route.rules, { rule_set: set.tag }, group.outbound);
  
 +	/* Wy.House: user domain groups override static service rules. */
 +	if (routing_mode === 'bypass_mainland_china')

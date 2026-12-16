@@ -13,9 +13,9 @@
 +	return match(server, /^(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|::1$|f[cd][0-9a-f]{2}:|fe[89ab][0-9a-f]:)/i) !== null;
 +}
 +
- function generate_outbound(node) {
- 	const outbound = renderOutbound(node);
- 	if (outbound && node['.name'])
+ /* Config helper end */
+ 
+ const config = {};
 @@ -508,7 +517,7 @@
  	push(config.dns.servers, {
  		tag: 'main-dns',

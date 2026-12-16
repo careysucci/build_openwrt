@@ -178,7 +178,7 @@
 +		add_wy_clash_rules(config.route.rules, true);
  
  	for (let group in domain_groups) {
- 		const outbound = domain_group_outbound_tag(group);
+ 		for (let set in group.sets) {
 @@ -814,11 +950,19 @@
  
  	if (routing_mode === 'bypass_mainland_china') {
@@ -197,9 +197,9 @@
 +	if (routing_mode === 'bypass_mainland_china')
 +		add_wy_clash_rules(config.route.rules, false);
  
- 	for (let group in domain_groups) {
- 		const outbound = domain_group_outbound_tag(group);
-@@ -839,14 +983,20 @@
+ 	for (let group in domain_groups)
+ 		for (let set in group.sets)
+@@ -791,17 +791,24 @@
  			action: 'route',
  			outbound: 'direct-out'
  		});
@@ -218,10 +218,6 @@
  
 -	config.route.final = 'main-out';
 +	config.route.final = wy_policy_outbound('foreign');
- 
- 	for (let group in domain_groups) {
- 		add_inline_domain_rule_set(config.route.rule_set, group, 'suffix');
-@@ -855,6 +1005,7 @@
  
  	if (routing_mode === 'bypass_mainland_china') {
  		add_mainland_rule_sets(config.route.rule_set);
