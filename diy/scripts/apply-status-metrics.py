@@ -119,30 +119,26 @@ def tempinfo_provided(root):
 	if not provides:
 		return False
 
+	# The CI feeds a config fragment without CONFIG_TARGET_BOARD, so accept
+	# the per-target keys as well (CONFIG_TARGET_qualcommax=y, ..._ipq50xx=y).
+	names = []
 	paths = [root / ".config"]
 	config_file = os.environ.get("CONFIG_FILE")
 	if config_file:
 		paths.append(Path(config_file))
 
-	board = subtarget = ""
 	for path in paths:
 		if not path.is_file():
 			continue
 		for line in path.read_text(errors="ignore").splitlines():
-			if line.startswith('CONFIG_TARGET_BOARD='):
-				board = line.split('=', 1)[1].strip().strip('"')
-			elif line.startswith('CONFIG_TARGET_SUBTARGET='):
-				subtarget = line.split('=', 1)[1].strip().strip('"')
-			elif not board:
-				match = re.fullmatch(r"CONFIG_TARGET_([a-z0-9]+)=y", line)
-				if match:
-					board = match.group(1)
-		if board:
-			break
+			match = re.fullmatch(r"CONFIG_TARGET_(\w+)=y", line)
+			if match:
+				names.append(match.group(1))
+			elif line.startswith(("CONFIG_TARGET_BOARD=", "CONFIG_TARGET_SUBTARGET=")):
+				names.append(line.split("=", 1)[1].strip('"'))
 
-	target = f"{board}/{subtarget}"
-	return (board == "loongarch64" or "filogic" in target
-	        or target.startswith(("ipq", "mediatek", "qualcommax")))
+	return any(re.match(r"ipq|qualcommax|mediatek|loongarch64", n) or "filogic" in n
+	           for n in names)
 
 
 def add_backend(root):

@@ -1,7 +1,10 @@
 #!/bin/sh
 
+# netifd publishes port carrier changes as notifications on the
+# "network.device" object; "ubus listen" only carries plain events and
+# never sees them.
 while true; do
-	ubus listen network.device 2>/dev/null |
+	ubus subscribe network.device 2>/dev/null |
 	while IFS= read -r event; do
 		name=$(jsonfilter -s "$event" -e '@.link_up.name' 2>/dev/null)
 		if [ -n "$name" ]; then

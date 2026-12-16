@@ -1,10 +1,17 @@
 #!/bin/sh
 
+. /lib/mwan3track/mode.sh
+[ "$INTERFACE" = "$(mwan3track_active_interface)" ] || exit 0
+
 case "$ACTION" in
 	connected|connecting|disconnecting|disconnected)
-		. /lib/mwan3track/mode.sh
-		[ "$INTERFACE" = "$(mwan3track_active_interface)" ] || exit 0
-		[ -x /usr/sbin/xqled-state ] || exit 0
-		/usr/sbin/xqled-state track "$ACTION" "$INTERFACE"
+		[ -x /usr/sbin/xqled-state ] && /usr/sbin/xqled-state track "$ACTION" "$INTERFACE"
+		;;
+	# A tracker that starts before its interface is up parks in the
+	# disabled state; only USR1/USR2 re-arms or disables it.
+	ifup|ifdown)
+		read -r pid < "/var/run/mwan3track/$INTERFACE/PID" 2>/dev/null || exit 0
+		[ "$ACTION" = "ifup" ] && signal=USR2 || signal=USR1
+		kill -"$signal" "$pid" 2>/dev/null
 		;;
 esac
