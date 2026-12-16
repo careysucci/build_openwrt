@@ -157,7 +157,11 @@ jobs:
           # (must happen before defconfig so the device target exists).
           bash $GITHUB_WORKSPACE/$ADAPT_SH
           ./scripts/feeds update -a
-          python3 "$GITHUB_WORKSPACE/diy/scripts/apply-status-metrics.py" .
+          CONFIG_FILE="$GITHUB_WORKSPACE/$CONFIG_FILE" python3 "$GITHUB_WORKSPACE/diy/scripts/apply-status-metrics.py" .
+          if [ -e package/base-files/files/sbin/tempinfo ]; then
+            echo "[ERROR] base-files must not overwrite autocore's sbin/tempinfo"
+            exit 1
+          fi
           ./scripts/feeds install -a
           cp -f $GITHUB_WORKSPACE/${{ env.CONFIG_FILE }} .config
           make defconfig
